@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -172,7 +172,6 @@ test("command line: PRs, multi-commit pushes, renames and bad bases", (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const origin = path.join(root, "origin");
   const clone = path.join(root, "clone");
-  const eventFile = path.join(root, "event.json");
   mkdirSync(path.join(origin, "apps/churchmain/src"), { recursive: true });
   mkdirSync(path.join(origin, "docs"));
 
@@ -188,17 +187,16 @@ test("command line: PRs, multi-commit pushes, renames and bad bases", (t) => {
     return git(origin, "rev-parse", "HEAD");
   };
   const run = (eventName, event) => {
-    writeFileSync(eventFile, JSON.stringify(event));
-    return execFileSync(process.execPath, [script], {
+    const result = spawnSync(process.execPath, [script], {
       cwd: clone,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        GITHUB_EVENT_NAME: eventName,
-        GITHUB_EVENT_PATH: eventFile,
-        GITHUB_OUTPUT: "",
-      },
+      env: { ...process.env, GITHUB_EVENT_NAME: eventName },
+      input: JSON.stringify(event),
     });
+    assert.equal(result.status, 0, result.stderr);
+    // stdout becomes $GITHUB_OUTPUT, so it may only hold key=value lines.
+    assert.match(result.stdout, /^(\w+=.*\n)+$/);
+    return result;
   };
 
   git(origin, "init", "-q");
@@ -213,11 +211,11 @@ test("command line: PRs, multi-commit pushes, renames and bad bases", (t) => {
   // Same depth as the workflows, so `first` is genuinely missing here.
   git(root, "clone", "-q", "--depth=2", pathToFileURL(origin).href, clone);
 
-  assert.match(run("pull_request", {}), /^labels=docs-only$/m);
-  assert.match(run("push", { before: first }), /^labels=churchmain$/m);
+  assert.match(run("pull_request", {}).stdout, /^labels=docs-only$/m);
+  assert.match(run("push", { before: first }).stdout, /^labels=churchmain$/m);
 
   const unknown = run("push", { before: "0".repeat(40) });
-  assert.match(unknown, /::warning::/);
-  assert.match(unknown, /^run=true$/m);
-  assert.match(run("schedule", {}), /^codeql=\["javascript-typescript","python"\]$/m);
+  assert.match(unknown.stderr, /::warning::/);
+  assert.match(unknown.stdout, /^run=true$/m);
+  assert.match(run("schedule", {}).stdout, /^codeql=\["javascript-typescript","python"\]$/m);
 });

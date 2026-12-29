@@ -2,10 +2,12 @@
 // run), label-pr.yml (which labels to apply) and codeql.yml (what to scan), so
 // the three can never disagree about what a PR touches.
 //
-// In a workflow, check out with `fetch-depth: 2` and run it with no arguments.
+// In a workflow, check out with `fetch-depth: 2`, then:
+//   node .github/scripts/change-scope.mjs < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+// Results go to stdout and everything meant for people goes to stderr.
 // By hand: node .github/scripts/change-scope.mjs <base-commit>
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // Labels the labeler owns. `skip-ci` is deliberately absent: only people set it.
@@ -179,10 +181,9 @@ function changedFiles(base) {
 }
 
 function main() {
-  const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT } = process.env;
-  const event = GITHUB_EVENT_PATH
-    ? JSON.parse(readFileSync(GITHUB_EVENT_PATH, "utf8"))
-    : {};
+  const { GITHUB_EVENT_NAME } = process.env;
+  const stdin = 0;
+  const event = GITHUB_EVENT_NAME ? JSON.parse(readFileSync(stdin, "utf8")) : {};
   const base = process.argv[2] ?? baseOf(GITHUB_EVENT_NAME, event);
 
   let files = [];
@@ -195,7 +196,7 @@ function main() {
       }
       files = changedFiles(base);
     } catch {
-      console.log(`::warning::Could not compare with ${base}; running everything.`);
+      console.error(`::warning::Could not compare with ${base}; running everything.`);
     }
   }
 
@@ -205,8 +206,8 @@ function main() {
     .join("");
 
   // JSON keeps a hostile file name from being read as a workflow command.
-  console.log(`Changed files: ${JSON.stringify(files, null, 2)}\n\n${text}`);
-  if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, text);
+  console.error(`Changed files: ${JSON.stringify(files, null, 2)}\n\n${text}`);
+  process.stdout.write(text);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

@@ -50,7 +50,7 @@ jobs:
 
       - name: Work out which languages changed
         id: scope
-        run: node .github/scripts/change-scope.mjs
+        run: node .github/scripts/change-scope.mjs < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
 
   analyze:
     needs: changes

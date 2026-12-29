@@ -36,7 +36,7 @@ jobs:
 
       - name: Work out what changed
         id: scope
-        run: node .github/scripts/change-scope.mjs
+        run: node .github/scripts/change-scope.mjs < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Explain what this run covers
         env:
