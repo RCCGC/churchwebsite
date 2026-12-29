@@ -1828,6 +1828,10 @@ test("YouTube transcription only stops early when the media really ended", async
     transcribe("generation_config.temperature out of range", 720, 2).cues,
     /400/,
   );
+  await assert.rejects(transcribe("endOffset must be greater than startOffset", 720, 2).cues, /400/);
+  await assert.rejects(transcribe("endOffset is invalid", 720, 2).cues, /400/);
+  await assert.rejects(transcribe("Video exceeds the maximum supported duration", 720, 2).cues, /400/);
+  await assert.rejects(transcribe("thinking_budget is out of range; media ok", 720, 2).cues, /400/);
 
   // Partially overlong final chunk (e.g. 4855-5220s on a 5008s video) recovers the valid tail.
   const tailWarnings: string[] = [];
@@ -1863,6 +1867,7 @@ test("YouTube transcription only stops early when the media really ended", async
 
   // A transient/non-range error during an optional tail probe keeps already-transcribed cues.
   const probeFailWarnings: string[] = [];
+  const probeOutcome = { confirmedMediaEnd: false, interruptedByError: false, upperBoundSeconds: undefined as number | undefined };
   let probeStage = 0;
   const preservedCues = await transcribeYouTubeRangeWithGemini({
     youtubeUrl: sampleVideo.url,
@@ -1870,6 +1875,7 @@ test("YouTube transcription only stops early when the media really ended", async
     rangeEndSeconds: 5220,
     speakerNames: [],
     apiKey: "test",
+    outcome: probeOutcome,
     warnings: probeFailWarnings,
     retryDelayMs: 0,
     fetchImpl: async (_input, init) => {
@@ -1888,8 +1894,38 @@ test("YouTube transcription only stops early when the media really ended", async
     },
   });
   assert.equal(preservedCues.length, 1);
+  assert.equal(probeOutcome.interruptedByError, true);
   assert.equal(probeFailWarnings.length, 1);
-  assert.match(probeFailWarnings[0], /1:21:00/);
+  assert.match(probeFailWarnings[0], /1:21:00.*transient error/);
+
+  // Explicit first-chunk overshoot recovers when coarse scan already established valid media.
+  const firstChunkOutcome = { confirmedMediaEnd: false, interruptedByError: false, upperBoundSeconds: undefined as number | undefined };
+  const firstChunkWarnings: string[] = [];
+  const firstChunkCues = await transcribeYouTubeRangeWithGemini({
+    youtubeUrl: sampleVideo.url,
+    rangeStartSeconds: 870,
+    rangeEndSeconds: 1237,
+    speakerNames: [],
+    apiKey: "test",
+    allowFirstChunkTailRecovery: true,
+    outcome: firstChunkOutcome,
+    warnings: firstChunkWarnings,
+    retryDelayMs: 0,
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata!;
+      const start = Number.parseInt(meta.startOffset ?? "0", 10);
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end > 1200) return new Response("end_offset exceeds video duration", { status: 400 });
+      const text = JSON.stringify({ segments: [{ startSeconds: 0, endSeconds: end - start, text: "Closing." }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    },
+  });
+  assert.ok(firstChunkCues.length >= 1);
+  assert.equal(firstChunkOutcome.confirmedMediaEnd, true);
+  assert.ok((firstChunkOutcome.upperBoundSeconds ?? 0) >= 1200);
 
   // When a tail probe succeeds with silence (no cues), the warning distinguishes last cue vs probed media end.
   const silentTailWarnings: string[] = [];
@@ -2038,6 +2074,67 @@ test("segmentYouTubeVideoWithGemini recovers partial final scan window on unknow
   assert.ok(shortService.detectedDurationSeconds >= 1100);
   assert.ok(shortService.segmentation.sermonEndSeconds >= 1200);
   assert.equal(shortService.warnings?.length, 1);
+
+  // A failed tail probe must NOT widen a sermon that already ended long before the uncertain window.
+  const endedEarlier = await segmentYouTubeVideoWithGemini({
+    video: unknownDurVideo,
+    people: samplePeople,
+    apiKey: "test",
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata;
+      if (!meta) {
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      serviceType: "Sunday Service",
+                      sermonStartSeconds: 2400,
+                      sermonEndSeconds: 4000,
+                      introStartSeconds: 2220,
+                      introEndSeconds: 2400,
+                      rationale: "Sermon ended before offering and workshop.",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      const start = Number.parseInt(meta.startOffset ?? "0", 10);
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (start >= 5400 && end > 6900) {
+        return new Response("end_offset exceeds video duration", { status: 400 });
+      }
+      if (start >= 5400) {
+        return Response.json({ candidates: [{ content: { parts: [] } }] });
+      }
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    sections: [{ kind: start === 1800 ? "main_sermon" : "seminar_workshop", startSeconds: 0, endSeconds: end - start, summary: "Part" }],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  });
+  assert.equal(endedEarlier.segmentation.sermonEndSeconds, 4000);
+  assert.equal(endedEarlier.warnings?.length, 1);
+  assert.match(endedEarlier.warnings![0], /after the detected sermon end/i);
 
   // Unrelated 400 error (e.g. invalid API key) must not be swallowed as end-of-recording.
   await assert.rejects(

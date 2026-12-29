@@ -58,6 +58,7 @@ import {
   fetchVideoMetadata,
   getShortClipSkipReason,
   isEligibleServiceVideo,
+  MIN_SERVICE_DURATION_SECONDS,
   type RssEntry,
 } from "./youtube/discovery.js";
 import {
@@ -337,7 +338,14 @@ async function processSingleVideo(options: {
         `  Transcribing sermon range (${sliceStart}s -> ${segmentation.sermonEndSeconds}s) directly from YouTube via Gemini...`,
       );
       try {
-        const truncationWarnings: string[] = []; // Only filled when the media ended early.
+        // Truncation warnings cover both confirmed media endings and interrupted tail recovery;
+        // structured outcome separates confirmed short recordings from transient probe failures.
+        const truncationWarnings: string[] = [];
+        const transcriptionOutcome = {
+          confirmedMediaEnd: false,
+          interruptedByError: false,
+          upperBoundSeconds: undefined as number | undefined,
+        };
         sermonAndIntroCues = await transcribeYouTubeRangeWithGemini({
           youtubeUrl: video.url,
           rangeStartSeconds: sliceStart,
@@ -345,17 +353,24 @@ async function processSingleVideo(options: {
           speakerNames: people.flatMap((p) => [p.displayName, ...p.aliases, ...p.learnedAliases]),
           apiKey: geminiApiKey,
           knownDurationSeconds: verifiedDurationSeconds,
+          allowFirstChunkTailRecovery: usedCoarseVideoScan,
+          outcome: transcriptionOutcome,
           warnings: truncationWarnings,
         });
+        const confirmedBelowMinimum =
+          transcriptionOutcome.confirmedMediaEnd &&
+          !transcriptionOutcome.interruptedByError &&
+          (transcriptionOutcome.upperBoundSeconds === undefined ||
+            transcriptionOutcome.upperBoundSeconds < MIN_SERVICE_DURATION_SECONDS);
         const skipReason = getShortClipSkipReason({
           ...shortClipGate,
-          transcript: { endedEarly: truncationWarnings.length > 0, cues: sermonAndIntroCues },
+          transcript: { endedEarly: confirmedBelowMinimum, cues: sermonAndIntroCues },
         });
         if (skipReason) {
           console.log(`Skipping ${youtubeId}: ${skipReason}`);
           return null;
         }
-        const endedEarly = truncationWarnings.length > 0;
+        const endedEarly = transcriptionOutcome.confirmedMediaEnd;
         const clamped = clampSermonEndToObservedMedia(
           segmentation,
           sermonAndIntroCues,
