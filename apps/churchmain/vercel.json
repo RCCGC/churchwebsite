@@ -1,5 +1,29 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.rccgcornerstonesk.ca"
+        }
+      ],
+      "destination": "https://rccgcornerstonesk.wixsite.com/site",
+      "permanent": false
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "rccgcornerstonesk.ca"
+        }
+      ],
+      "destination": "https://rccgcornerstonesk.wixsite.com/site",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

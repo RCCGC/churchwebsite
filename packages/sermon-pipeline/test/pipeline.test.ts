@@ -54,6 +54,8 @@ import {
 } from "../src/sanity/client.js";
 import {
   buildMinuteBuckets,
+  clampSermonEndToObservedMedia,
+  refineSermonStartFromTranscript,
   selectServiceCues,
   validateSegmentationBounds,
 } from "../src/segmentation/sermon-slicer.js";
@@ -64,6 +66,7 @@ import { isSafePublicHttpsUrl } from "../src/utils/safe-url.js";
 import { downloadAudioTrack } from "../src/youtube/audio-source.js";
 import { parseJson3Captions, parseVttCaptions } from "../src/youtube/captions.js";
 import {
+  describeYtDlpError,
   fetchChannelBackfillEntries,
   fetchChannelRssEntries,
   fetchPublicVideoMetadata,
@@ -76,6 +79,7 @@ import {
 } from "../src/youtube/discovery.js";
 import {
   segmentYouTubeVideoWithGemini,
+  selectVisualVerificationWindow,
   transcribeYouTubeRangeWithGemini,
   verifyPreacherVisuallyWithGemini,
 } from "../src/youtube/gemini-youtube.js";
@@ -1389,9 +1393,9 @@ test("introduction and sermon cues never overlap", () => {
   assert.deepEqual(sermonCues.map((c) => c.text), ["straddles", "sermon"]);
 });
 
-test("portrait checks prioritize preachers within the 12-image limit and warn on failure", async (t) => {
+test("portrait checks prioritize preachers within the 24-image limit, sample mid-sermon, and warn on failure", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
-  const worshipTeam = Array.from({ length: 12 }, (_, index) => ({
+  const worshipTeam = Array.from({ length: 24 }, (_, index) => ({
     ...samplePeople[2],
     _id: `person-worship-${index}`,
     photoUrl: `https://cdn.sanity.io/worship-${index}.jpg`,
@@ -1403,12 +1407,12 @@ test("portrait checks prioritize preachers within the 12-image limit and warn on
     photoUrl: "https://cdn.sanity.io/guest-preacher.jpg",
   };
   const portraits: string[] = [];
-  let prompt = "";
+  let payload = "";
 
   const result = await verifyPreacherVisuallyWithGemini({
     youtubeUrl: sampleVideo.url,
-    sermonStartSeconds: 2400,
-    sermonEndSeconds: 4800,
+    sermonStartSeconds: 3600,
+    sermonEndSeconds: 6132,
     people: [...worshipTeam, guestPreacher],
     apiKey: "test",
     retryDelayMs: 0,
@@ -1417,16 +1421,166 @@ test("portrait checks prioritize preachers within the 12-image limit and warn on
         portraits.push(String(input));
         return new Response(new Uint8Array(600), { status: 200 });
       }
-      prompt = String(init?.body);
+      payload = String(init?.body);
       return new Response("quota", { status: 429 });
     },
   });
 
-  assert.equal(portraits.length, 12);
+  assert.equal(portraits.length, 24);
   assert.match(portraits[0], /guest-preacher/);
-  assert.doesNotMatch(prompt, /black (?:man|woman)/i);
+  assert.doesNotMatch(payload, /black (?:man|woman)/i);
+  const parsedPayload = JSON.parse(payload) as {
+    contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string; fps?: number } }> }>;
+  };
+  const videoMeta = parsedPayload.contents[0].parts.find((part) => part.videoMetadata)?.videoMetadata;
+  assert.deepEqual(videoMeta, { startOffset: "4739s", endOffset: "4829s", fps: 0.1 });
   assert.equal(result, undefined);
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Visual speaker verification failed: HTTP 429/);
+
+  assert.deepEqual(selectVisualVerificationWindow(100, 145), { clipStart: 100, clipEnd: 145 });
+  assert.deepEqual(selectVisualVerificationWindow(-10, 50), { clipStart: 0, clipEnd: 50 });
+  assert.equal(selectVisualVerificationWindow(100, 110), undefined);
+});
+
+test("refineSermonStartFromTranscript trims pre-sermon lead-in and enforces inspected-window bounds", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const baseSeg = validateSegmentationBounds(
+    { sermonStartSeconds: 3600, sermonEndSeconds: 7200, rationale: "Coarse video scan." },
+    8193,
+    "Sunday Service",
+  );
+  const cues = [
+    { startSeconds: 3600, endSeconds: 3800, text: "Opening intercessory prayers for the year." },
+    { startSeconds: 3980, endSeconds: 4260, text: "Sunday hymn: Praise to the Lord the Almighty." },
+    { startSeconds: 4278, endSeconds: 4540, text: "Preacher takes altar and leads opening sermon prayer." },
+    { startSeconds: 4540, endSeconds: 6100, text: "Open your Bibles to Mark 4:26, Bring In The Sickle." },
+  ];
+
+  let seenPrompt = "";
+  const refined = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async <T>(req: { userPrompt: string }) => {
+        seenPrompt = req.userPrompt;
+        return {
+          hasPreSermonLeadIn: true,
+          refinedSermonStartSeconds: 4278,
+          rationale: "Trimmed opening prayers and Sunday hymn.",
+        } as T;
+      },
+    },
+  });
+  assert.match(seenPrompt, /\[1:11:18 \| 4278s\]/);
+  assert.equal(refined.sermonStartSeconds, 4278);
+  assert.equal(refined.introStartSeconds, 4098);
+  assert.equal(refined.introEndSeconds, 4278);
+  assert.match(refined.rationale, /1:11:18/);
+
+  // Rejects timestamps beyond inspectEnd (4800s) even when > 35% of the sermon remains.
+  const pastInspectEnd = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async <T>() =>
+        ({ hasPreSermonLeadIn: true, refinedSermonStartSeconds: 5700, rationale: "Uninspected" }) as T,
+    },
+  });
+  assert.equal(pastInspectEnd.sermonStartSeconds, 3600);
+
+  // Rejects non-boolean string "false" for hasPreSermonLeadIn.
+  const stringFalse = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async <T>() =>
+        ({
+          hasPreSermonLeadIn: "false" as unknown as boolean,
+          refinedSermonStartSeconds: 4278,
+          rationale: "Malformed flag",
+        }) as T,
+    },
+  });
+  assert.equal(stringFalse.sermonStartSeconds, 3600);
+
+  // Rejects a boundary that would leave zero cues under selectServiceCues's 2s boundary tolerance.
+  const boundaryOnly = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues: [
+      { startSeconds: 3600, endSeconds: 3800, text: "Prayer 1." },
+      { startSeconds: 3800, endSeconds: 4000, text: "Hymn." },
+      { startSeconds: 4000, endSeconds: 4200, text: "Ends right at proposed start." },
+    ],
+    llm: {
+      name: "stub",
+      generateJson: async <T>() =>
+        ({ hasPreSermonLeadIn: true, refinedSermonStartSeconds: 4200, rationale: "Too late" }) as T,
+    },
+  });
+  assert.equal(boundaryOnly.sermonStartSeconds, 3600);
+
+  // LLM failure warns and leaves the original segmentation intact.
+  const errored = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async () => {
+        throw new Error("timeout");
+      },
+    },
+  });
+  assert.equal(errored.sermonStartSeconds, 3600);
+  assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /start refinement failed \(timeout\)/);
+});
+
+test("clampSermonEndToObservedMedia uses max cue end and never retains impossible early-ended bounds", async () => {
+  const overlong = validateSegmentationBounds(
+    { sermonStartSeconds: 1800, sermonEndSeconds: 5400 },
+    5400,
+    "Mid-week Service",
+  );
+  // Uses maximum endSeconds across cues even if the trailing cue ends earlier than a prior cue.
+  const clamped = clampSermonEndToObservedMedia(
+    overlong,
+    [
+      { startSeconds: 4950, endSeconds: 5007.2, text: "Closing prayer." },
+      { startSeconds: 4990, endSeconds: 5001, text: "Overlapping amen." },
+    ],
+    true,
+  );
+  assert.equal(clamped.sermonEndSeconds, 5008);
+
+  // Even <= 60s of observed content is clamped instead of leaving an impossible 5400s end,
+  // and writeSermonDraft preserves the actual sub-minute formatted duration.
+  const veryShort = clampSermonEndToObservedMedia(
+    overlong,
+    [{ startSeconds: 1800, endSeconds: 1845, text: "Brief clip." }],
+    true,
+  );
+  assert.equal(veryShort.sermonEndSeconds, 1845);
+  const shortDraft = await writeSermonDraft(
+    draftInputs(createFakeSanity().client, { segmentation: veryShort, dryRun: true }),
+  );
+  assert.equal(shortDraft.duration, "00:45");
+
+  // Does not clamp when media end was not confirmed early.
+  assert.equal(
+    clampSermonEndToObservedMedia(
+      overlong,
+      [{ startSeconds: 1800, endSeconds: 5007.2, text: "x" }],
+      false,
+    ).sermonEndSeconds,
+    5400,
+  );
 });
 
 test("reads live state, Saskatoon dates, and title dates from public metadata", async () => {
@@ -1557,6 +1711,12 @@ test("backfill merges both tabs newest-first, passes cookies, and fails loudly",
   assert.deepEqual(entries.map((entry) => entry.youtubeId), ["stream00001", "video000001"]);
   assert.equal(seenArgs.length, 2);
   assert.ok(seenArgs.every((args) => args.includes("/tmp/cookies.txt")));
+  assert.ok(
+    seenArgs.every((args) => {
+      const idx = args.indexOf("--js-runtimes");
+      return idx >= 0 && args[idx + 1] === "node";
+    }),
+  );
 
   const oneTabDown = await fetchChannelBackfillEntries({
     runYtDlp: async (args) => {
@@ -1568,6 +1728,17 @@ test("backfill merges both tabs newest-first, passes cookies, and fails loudly",
   await assert.rejects(
     fetchChannelBackfillEntries({ runYtDlp: async () => Promise.reject(new Error("blocked")) }),
     /failed for every tab/,
+  );
+});
+
+test("describeYtDlpError extracts sanitized ERROR lines from stderr", () => {
+  assert.equal(
+    describeYtDlpError(
+      Object.assign(new Error("Command failed: yt-dlp ..."), {
+        stderr: "WARNING: something\nERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot\n",
+      }),
+    ),
+    "ERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot",
   );
 });
 

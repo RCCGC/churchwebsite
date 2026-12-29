@@ -1,13 +1,15 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const sites = [
+const allSites = [
   {
+    id: "churchmain",
     name: "Church Main",
     directory: "apps/churchmain/dist",
     requiredRoutes: [
@@ -21,11 +23,26 @@ const sites = [
     ],
   },
   {
+    id: "womanexcel",
     name: "Woman Excel",
     directory: "apps/womanexcel/dist",
     requiredRoutes: ["/", "/contact/", "/gallery/", "/newsletters/"],
   },
 ];
+
+// `--site <id>` (repeatable) checks only that site; no flag checks them all.
+const { values } = parseArgs({
+  options: { site: { type: "string", multiple: true } },
+});
+const requested = values.site ?? allSites.map((site) => site.id);
+for (const id of requested) {
+  if (!allSites.some((site) => site.id === id)) {
+    throw new Error(
+      `Unknown site ${JSON.stringify(id)}; expected ${allSites.map((site) => site.id).join(" or ")}`,
+    );
+  }
+}
+const sites = allSites.filter((site) => requested.includes(site.id));
 
 async function exists(filePath) {
   try {

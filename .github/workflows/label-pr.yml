@@ -1,0 +1,52 @@
+name: Label pull request
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    # GitHub gives fork PRs a read-only token, so they cannot be labelled. CI
+    # reads the changed files itself and never depends on these labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the labelling script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github/scripts
+
+      - name: Work out what changed
+        id: scope
+        run: node .github/scripts/change-scope.mjs < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+
+      # Labels set with GITHUB_TOKEN do not start other workflows, so this
+      # cannot trigger a second Build verification run.
+      - name: Sync labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS_URL: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels
+          WANTED: ${{ steps.scope.outputs.labels }}
+          STALE: ${{ steps.scope.outputs.stale_labels }}
+        run: |
+          current=$(gh api --paginate "$LABELS_URL" --jq '.[].name')
+          has() { grep -qxF -- "$1" <<< "$current"; }
+
+          for label in $WANTED; do
+            has "$label" || gh api -X POST "$LABELS_URL" -f "labels[]=$label" --silent
+          done
+          for label in $STALE; do
+            if has "$label"; then gh api -X DELETE "$LABELS_URL/$label" --silent; fi
+          done
+          echo "Labels: ${WANTED:-none}" >> "$GITHUB_STEP_SUMMARY"

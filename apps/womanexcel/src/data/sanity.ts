@@ -15,7 +15,7 @@ interface SanityEnv {
 export function getWomanExcelSanityClient(
   env: SanityEnv = import.meta.env,
 ) {
-  if (!import.meta.env.SSR) {
+  if (import.meta.env?.SSR === false) {
     throw new Error("The Woman Excel Sanity client is server-only.");
   }
   const projectId = env.PUBLIC_SANITY_PROJECT_ID;
