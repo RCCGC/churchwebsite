@@ -1429,9 +1429,11 @@ test("portrait checks prioritize preachers within the 24-image limit, sample mid
   assert.equal(portraits.length, 24);
   assert.match(portraits[0], /guest-preacher/);
   assert.doesNotMatch(payload, /black (?:man|woman)/i);
-  assert.match(payload, /"startOffset":"4739s"/);
-  assert.match(payload, /"endOffset":"4829s"/);
-  assert.match(payload, /"fps":0\.1/);
+  const parsedPayload = JSON.parse(payload) as {
+    contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string; fps?: number } }> }>;
+  };
+  const videoMeta = parsedPayload.contents[0].parts.find((part) => part.videoMetadata)?.videoMetadata;
+  assert.deepEqual(videoMeta, { startOffset: "4739s", endOffset: "4829s", fps: 0.1 });
   assert.equal(result, undefined);
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Visual speaker verification failed: HTTP 429/);
 
@@ -1540,7 +1542,7 @@ test("refineSermonStartFromTranscript trims pre-sermon lead-in and enforces insp
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /start refinement failed \(timeout\)/);
 });
 
-test("clampSermonEndToObservedMedia uses max cue end and never retains impossible early-ended bounds", () => {
+test("clampSermonEndToObservedMedia uses max cue end and never retains impossible early-ended bounds", async () => {
   const overlong = validateSegmentationBounds(
     { sermonStartSeconds: 1800, sermonEndSeconds: 5400 },
     5400,
@@ -1557,13 +1559,18 @@ test("clampSermonEndToObservedMedia uses max cue end and never retains impossibl
   );
   assert.equal(clamped.sermonEndSeconds, 5008);
 
-  // Even <= 60s of observed content is clamped instead of leaving an impossible 5400s end.
+  // Even <= 60s of observed content is clamped instead of leaving an impossible 5400s end,
+  // and writeSermonDraft preserves the actual sub-minute formatted duration.
   const veryShort = clampSermonEndToObservedMedia(
     overlong,
     [{ startSeconds: 1800, endSeconds: 1845, text: "Brief clip." }],
     true,
   );
   assert.equal(veryShort.sermonEndSeconds, 1845);
+  const shortDraft = await writeSermonDraft(
+    draftInputs(createFakeSanity().client, { segmentation: veryShort, dryRun: true }),
+  );
+  assert.equal(shortDraft.duration, "00:45");
 
   // Does not clamp when media end was not confirmed early.
   assert.equal(
@@ -1710,14 +1717,6 @@ test("backfill merges both tabs newest-first, passes cookies, and fails loudly",
       return idx >= 0 && args[idx + 1] === "node";
     }),
   );
-  assert.equal(
-    describeYtDlpError(
-      Object.assign(new Error("Command failed: yt-dlp ..."), {
-        stderr: "WARNING: something\nERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot\n",
-      }),
-    ),
-    "ERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot",
-  );
 
   const oneTabDown = await fetchChannelBackfillEntries({
     runYtDlp: async (args) => {
@@ -1729,6 +1728,17 @@ test("backfill merges both tabs newest-first, passes cookies, and fails loudly",
   await assert.rejects(
     fetchChannelBackfillEntries({ runYtDlp: async () => Promise.reject(new Error("blocked")) }),
     /failed for every tab/,
+  );
+});
+
+test("describeYtDlpError extracts sanitized ERROR lines from stderr", () => {
+  assert.equal(
+    describeYtDlpError(
+      Object.assign(new Error("Command failed: yt-dlp ..."), {
+        stderr: "WARNING: something\nERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot\n",
+      }),
+    ),
+    "ERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot",
   );
 });
 
@@ -1805,9 +1815,14 @@ test("YouTube transcription only stops early when the media really ended", async
   assert.equal(ended.warnings.length, 1);
   assert.match(ended.warnings[0], /Transcript stops at/);
 
-  // Same error far before the verified end, or an unrelated 400, must not truncate silently.
+  // Same error far before the verified end, an ambiguous malformed error within verified length,
+  // or an unrelated 400 must not truncate silently.
   await assert.rejects(transcribe("The start offset is out of range.", 7200).cues, /400/);
   await assert.rejects(transcribe("API key not valid.").cues, /API key not valid/);
+  await assert.rejects(
+    transcribe("Unable to process input: empty, corrupted, or malformed.", 1080).cues,
+    /400/,
+  );
 
   // Partially overlong final chunk (e.g. 4855-5220s on a 5008s video) recovers the valid tail.
   const tailWarnings: string[] = [];
@@ -1840,6 +1855,147 @@ test("YouTube transcription only stops early when the media really ended", async
   assert.ok(maxRecoveredEnd >= 4980 && maxRecoveredEnd <= 5008, `expected tail recovery near 5008s, got ${maxRecoveredEnd}s`);
   assert.equal(tailWarnings.length, 1);
   assert.match(tailWarnings[0], /Transcript stops at/);
+
+  // A transient/non-range error during an optional tail probe keeps already-transcribed cues.
+  const probeFailWarnings: string[] = [];
+  let probeStage = 0;
+  const preservedCues = await transcribeYouTubeRangeWithGemini({
+    youtubeUrl: sampleVideo.url,
+    rangeStartSeconds: 4500,
+    rangeEndSeconds: 5220,
+    speakerNames: [],
+    apiKey: "test",
+    warnings: probeFailWarnings,
+    retryDelayMs: 0,
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata!;
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end <= 4860) {
+        const text = JSON.stringify({ segments: [{ startSeconds: 0, endSeconds: 360, text: "Main sermon." }] });
+        return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      }
+      probeStage += 1;
+      if (probeStage === 1) return new Response("end_offset exceeds video duration", { status: 400 });
+      return Response.json({ candidates: [{ content: { parts: [] } }] });
+    },
+  });
+  assert.equal(preservedCues.length, 1);
+  assert.equal(probeFailWarnings.length, 1);
+  assert.match(probeFailWarnings[0], /1:21:00/);
+
+  // When a tail probe succeeds with silence (no cues), the warning distinguishes last cue vs probed media end.
+  const silentTailWarnings: string[] = [];
+  await transcribeYouTubeRangeWithGemini({
+    youtubeUrl: sampleVideo.url,
+    rangeStartSeconds: 4500,
+    rangeEndSeconds: 5220,
+    speakerNames: [],
+    apiKey: "test",
+    warnings: silentTailWarnings,
+    retryDelayMs: 0,
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata!;
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end > 5008) return new Response("end_offset exceeds video duration", { status: 400 });
+      const segments =
+        end <= 4860 ? [{ startSeconds: 0, endSeconds: 360, text: "Spoken sermon." }] : [];
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ segments }) }] } }] });
+    },
+  });
+  assert.equal(silentTailWarnings.length, 1);
+  assert.match(silentTailWarnings[0], /1:21:00 \(probed media up to/);
+});
+
+test("segmentYouTubeVideoWithGemini recovers partial final scan window on unknown duration and propagates unrelated 400s", async () => {
+  const unknownDurVideo = { ...sampleVideo, durationSeconds: 0 };
+  const scanned = await segmentYouTubeVideoWithGemini({
+    video: unknownDurVideo,
+    people: samplePeople,
+    apiKey: "test",
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string }; text?: string }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata;
+      if (!meta) {
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      serviceType: "Mid-week Service",
+                      sermonStartSeconds: 1800,
+                      sermonEndSeconds: 4950,
+                      introStartSeconds: 1620,
+                      introEndSeconds: 1800,
+                      rationale: "Found closing prayer in recovered final window.",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      const start = Number.parseInt(meta.startOffset ?? "0", 10);
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end > 5008) return new Response("end_offset exceeds video duration", { status: 400 });
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    sections: [
+                      {
+                        kind: start >= 1800 ? "main_sermon" : "opening_prayer",
+                        startSeconds: 0,
+                        endSeconds: end - start,
+                        summary: `Window ${start}-${end}.`,
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  });
+  assert.ok(scanned.detectedDurationSeconds >= 4900, `expected recovered duration >= 4900s, got ${scanned.detectedDurationSeconds}`);
+  assert.ok(scanned.segmentation.sermonEndSeconds >= 4900);
+
+  // Unrelated 400 error (e.g. invalid API key) must not be swallowed as end-of-recording.
+  await assert.rejects(
+    segmentYouTubeVideoWithGemini({
+      video: unknownDurVideo,
+      people: samplePeople,
+      apiKey: "test",
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string } }> }>;
+        };
+        const start = Number.parseInt(body.contents[0].parts[0].videoMetadata?.startOffset ?? "0", 10);
+        if (start === 0) {
+          return Response.json({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({ sections: [{ kind: "opening_prayer", startSeconds: 0, endSeconds: 1800, summary: "Opening" }] }) }] } }],
+          });
+        }
+        return new Response("API key not valid.", { status: 400 });
+      },
+    }),
+    /API key not valid/,
+  );
 });
 
 test("audio overrides must use https and stay under the size limit", async () => {

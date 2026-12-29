@@ -211,69 +211,96 @@ export async function segmentYouTubeVideoWithGemini(options: {
     const end = Math.min(maxScanDuration, start + windowSize);
     if (end - start < 30) break;
 
-    const scanPrompt = [
-      `You are scanning a ${end - start}-second slice (${formatSeconds(start)} to ${formatSeconds(end)}) of a church service livestream from RCCG Cornerstone Assembly Saskatoon.`,
-      `Video title: ${options.video.title}`,
-      `Known Cornerstone People & Speakers:\n${directorySummary || "(empty)"}`,
-      "List the major service segments inside this slice (e.g., countdown_banner, sunday_school, opening_prayer, intercessory_prayer, praise_worship, sunday_hymn, choir_ministration, announcements, offering, testimonies, sermon_intro, main_sermon, seminar_workshop, altar_call, benediction).",
-      "Distinguish early Sunday School teaching (usually in the first hour before Praise & Worship / Offering / Announcements) as 'sunday_school', pre-sermon intercessory/opening prayer sessions (even when scripture verses are read to lead prayer points) as 'intercessory_prayer', congregational hymns as 'sunday_hymn', post-sermon health/marriage/Total Man workshops or Q&A panels as 'seminar_workshop', and the main Sunday/service preaching (typically after worship/prayers/hymn and matching the video title theme) as 'main_sermon'.",
-      "For each segment, report startSeconds and endSeconds RELATIVE to this slice (0 to slice length), any explicitly introduced speaker/leader name (ONLY set speakerName when that person's name is explicitly spoken on mic, shown on screen, or clearly announced—NEVER guess a directory name from appearance, outfit, or usual role, and NEVER label someone as speakerName just because the preacher thanked or honored them), and a brief 1-sentence summary (no unescaped quotes).",
-      "If the video ended before this slice or ends partway through, stop at the actual end of the video (or return an empty sections list if past the end).",
-    ].join("\n");
+    const buildScanPrompt = (sliceStart: number, sliceEnd: number): string =>
+      [
+        `You are scanning a ${sliceEnd - sliceStart}-second slice (${formatSeconds(sliceStart)} to ${formatSeconds(sliceEnd)}) of a church service livestream from RCCG Cornerstone Assembly Saskatoon.`,
+        `Video title: ${options.video.title}`,
+        `Known Cornerstone People & Speakers:\n${directorySummary || "(empty)"}`,
+        "List the major service segments inside this slice (e.g., countdown_banner, sunday_school, opening_prayer, intercessory_prayer, praise_worship, sunday_hymn, choir_ministration, announcements, offering, testimonies, sermon_intro, main_sermon, seminar_workshop, altar_call, benediction).",
+        "Distinguish early Sunday School teaching (usually in the first hour before Praise & Worship / Offering / Announcements) as 'sunday_school', pre-sermon intercessory/opening prayer sessions (even when scripture verses are read to lead prayer points) as 'intercessory_prayer', congregational hymns as 'sunday_hymn', post-sermon health/marriage/Total Man workshops or Q&A panels as 'seminar_workshop', and the main Sunday/service preaching (typically after worship/prayers/hymn and matching the video title theme) as 'main_sermon'.",
+        "For each segment, report startSeconds and endSeconds RELATIVE to this slice (0 to slice length), any explicitly introduced speaker/leader name (ONLY set speakerName when that person's name is explicitly spoken on mic, shown on screen, or clearly announced—NEVER guess a directory name from appearance, outfit, or usual role, and NEVER label someone as speakerName just because the preacher thanked or honored them), and a brief 1-sentence summary (no unescaped quotes).",
+        "If the video ended before this slice or ends partway through, stop at the actual end of the video (or return an empty sections list if past the end).",
+      ].join("\n");
 
-    let scan: WindowScanRaw;
-    try {
-      scan = await callGeminiWithYouTubePart<WindowScanRaw>({
+    const recordScanSections = (
+      sliceStart: number,
+      sliceEnd: number,
+      sections: NonNullable<WindowScanRaw["sections"]>,
+    ): void => {
+      for (const sec of sections) {
+        const absStart = sliceStart + Math.max(0, Math.floor(sec.startSeconds ?? 0));
+        const absEnd = Math.min(
+          sliceEnd,
+          sliceStart +
+            Math.max(Math.floor(sec.startSeconds ?? 0) + 15, Math.floor(sec.endSeconds ?? sliceEnd - sliceStart)),
+        );
+        if (absEnd > maxObservedEnd) maxObservedEnd = absEnd;
+        const speakerTag = sec.speakerName ? ` | speaker: ${sec.speakerName}` : "";
+        timelineEntries.push(
+          `[${formatSeconds(absStart)}-${formatSeconds(absEnd)} (${absStart}s-${absEnd}s)] ${sec.kind ?? "segment"}${speakerTag}: ${(sec.summary ?? "").trim()}`,
+        );
+      }
+    };
+
+    const runWindowScan = (sliceStart: number, sliceEnd: number, model: string): Promise<WindowScanRaw> =>
+      callGeminiWithYouTubePart<WindowScanRaw>({
         apiKey: options.apiKey,
-        model: scanModel,
+        model,
         youtubeUrl: options.video.url,
-        prompt: scanPrompt,
-        startOffsetSeconds: start,
-        endOffsetSeconds: end,
+        prompt: buildScanPrompt(sliceStart, sliceEnd),
+        startOffsetSeconds: sliceStart,
+        endOffsetSeconds: sliceEnd,
         fps: 0.02,
         mediaResolution: "MEDIA_RESOLUTION_LOW",
         responseSchema: scanSchema,
         maxOutputTokens: 4096,
         fetchImpl: options.fetchImpl,
       });
+
+    let scan: WindowScanRaw;
+    try {
+      scan = await runWindowScan(start, end, scanModel);
     } catch (error) {
-      // Retry once if the fast scan model returned malformed JSON; break if out-of-range on unknown duration.
+      // Retry once if the fast scan model returned malformed JSON; recover partial tail on media-range 400 when duration is unknown.
       const msg = error instanceof Error ? error.message : String(error);
-      if (!knownDuration && start > 0 && (msg.includes("(400)") || msg.includes("INVALID_ARGUMENT"))) {
+      if (!knownDuration && start > 0 && isMediaRangeError(msg)) {
+        if (!isStartOffsetRangeError(msg) && end - start > 120) {
+          let lo = start;
+          let hi = end;
+          let probes = 0;
+          while (hi - lo > 120 && probes < 4) {
+            probes += 1;
+            const probeEnd = lo + Math.floor((hi - lo) / 2);
+            if (probeEnd - lo < 60) break;
+            try {
+              const tailScan = await runWindowScan(lo, probeEnd, scanModel);
+              recordScanSections(lo, probeEnd, tailScan.sections ?? []);
+              lo = probeEnd;
+            } catch (probeError) {
+              const probeMsg =
+                probeError instanceof Error ? probeError.message : String(probeError);
+              if (!isMediaRangeError(probeMsg)) {
+                console.warn(
+                  `  Coarse scan tail probe failed (${describeError(probeError)}); keeping timeline up to ${formatSeconds(maxObservedEnd)}.`,
+                );
+                break;
+              }
+              if (isStartOffsetRangeError(probeMsg)) break;
+              hi = probeEnd;
+            }
+          }
+        }
         break;
       }
       if (msg.includes("JSON")) {
-        scan = await callGeminiWithYouTubePart<WindowScanRaw>({
-          apiKey: options.apiKey,
-          model: synthModel,
-          youtubeUrl: options.video.url,
-          prompt: scanPrompt,
-          startOffsetSeconds: start,
-          endOffsetSeconds: end,
-          fps: 0.02,
-          mediaResolution: "MEDIA_RESOLUTION_LOW",
-          responseSchema: scanSchema,
-          maxOutputTokens: 4096,
-          fetchImpl: options.fetchImpl,
-        });
+        scan = await runWindowScan(start, end, synthModel);
       } else {
         throw error;
       }
     }
 
     const sections = scan.sections ?? [];
-    for (const sec of sections) {
-      const absStart = start + Math.max(0, Math.floor(sec.startSeconds ?? 0));
-      const absEnd = Math.min(
-        end,
-        start + Math.max(Math.floor(sec.startSeconds ?? 0) + 15, Math.floor(sec.endSeconds ?? end - start)),
-      );
-      if (absEnd > maxObservedEnd) maxObservedEnd = absEnd;
-      const speakerTag = sec.speakerName ? ` | speaker: ${sec.speakerName}` : "";
-      timelineEntries.push(
-        `[${formatSeconds(absStart)}-${formatSeconds(absEnd)} (${absStart}s-${absEnd}s)] ${sec.kind ?? "segment"}${speakerTag}: ${(sec.summary ?? "").trim()}`,
-      );
-    }
+    recordScanSections(start, end, sections);
 
     if (!knownDuration) {
       // Only a later window can prove the video ended: window 0 may report just a countdown banner.
@@ -409,7 +436,6 @@ export function selectVisualVerificationWindow(
   const maxOffset = Math.max(0, rawLen - clipDuration);
   const clipStart = safeStart + Math.min(maxOffset, Math.floor(rawLen * 0.45));
   const clipEnd = Math.min(safeEnd, clipStart + clipDuration);
-  if (clipEnd - clipStart < 15) return undefined;
   return { clipStart, clipEnd };
 }
 
@@ -600,13 +626,21 @@ function describeError(error: unknown): string {
   return sanitizeLogText(error instanceof Error ? error.message : String(error));
 }
 
-/** A 400 that names the media range itself, as opposed to a bad key, schema, or private video. */
-function isMediaRangeError(message: string): boolean {
+/** A 400 that explicitly reports the requested offset/range is past the recording boundary. */
+function isConfirmedRangeOffsetError(message: string): boolean {
   return (
     message.includes("(400)") &&
-    /out[ -]of[ -]range|(?:start|end)[ _]?offset|exceeds?\b.*\bduration|(?:past|beyond)\b.*\bend\b|empty, corrupted, or malformed/i.test(
+    /out[ -]of[ -]range|(?:start|end)[ _]?offset|exceeds?\b.*\bduration|(?:past|beyond)\b.*\bend\b/i.test(
       message,
     )
+  );
+}
+
+/** A 400 that names the media range itself (including empty/malformed tail slices when length is unknown). */
+function isMediaRangeError(message: string): boolean {
+  return (
+    isConfirmedRangeOffsetError(message) ||
+    (message.includes("(400)") && /empty, corrupted, or malformed/i.test(message))
   );
 }
 
@@ -729,10 +763,17 @@ export async function transcribeYouTubeRangeWithGemini(options: {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       // Only treat a failed later chunk as "ran past the end of the recording" when the error says
-      // so and nothing we know about the length contradicts it. Anything else is a real failure.
+      // so and nothing we know about the length contradicts it. When `knownDurationSeconds` is verified
+      // and `chunkEnd <= knownDurationSeconds`, an ambiguous "empty, corrupted, or malformed" 400 is a
+      // processing failure rather than confirmed end-of-media and must propagate.
       const nearKnownEnd =
         !options.knownDurationSeconds || chunkEnd >= options.knownDurationSeconds - 60;
-      if (index > 0 && nearKnownEnd && isMediaRangeError(msg)) {
+      const withinVerifiedLength =
+        Boolean(options.knownDurationSeconds) && chunkEnd <= options.knownDurationSeconds!;
+      const confirmedMediaEnd = withinVerifiedLength
+        ? isConfirmedRangeOffsetError(msg)
+        : isMediaRangeError(msg);
+      if (index > 0 && nearKnownEnd && confirmedMediaEnd) {
         // When chunkEnd overshoots the recording length (not startOffset already past the end),
         // binary-search the remaining window in at most 4 probes to recover the valid tail.
         let recoveredUntil = chunkStart;
@@ -753,13 +794,35 @@ export async function transcribeYouTubeRangeWithGemini(options: {
             } catch (probeError) {
               const probeMsg =
                 probeError instanceof Error ? probeError.message : String(probeError);
-              if (!isMediaRangeError(probeMsg)) throw probeError;
+              if (!isMediaRangeError(probeMsg)) {
+                console.warn(
+                  `  Tail recovery probe failed (${describeError(probeError)}); keeping cues transcribed up to ${formatSeconds(recoveredUntil)}.`,
+                );
+                break;
+              }
               if (isStartOffsetRangeError(probeMsg)) break;
               hi = probeEnd;
             }
           }
         }
-        const warning = `Transcript stops at ${formatSeconds(recoveredUntil)}: YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)}). Verify the sermon end time.`;
+        const lastCueEnd = Math.ceil(
+          chunkOutputs.reduce(
+            (max, out) =>
+              out.cues.reduce(
+                (chunkMax, cue) =>
+                  Number.isFinite(cue.endSeconds)
+                    ? Math.max(chunkMax, out.chunkStart + cue.endSeconds)
+                    : chunkMax,
+                max,
+              ),
+            0,
+          ),
+        );
+        const stopLabel =
+          lastCueEnd > 0 && lastCueEnd < recoveredUntil
+            ? `${formatSeconds(lastCueEnd)} (probed media up to ${formatSeconds(recoveredUntil)})`
+            : formatSeconds(lastCueEnd || recoveredUntil);
+        const warning = `Transcript stops at ${stopLabel}: YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)}). Verify the sermon end time.`;
         console.warn(`  ${warning}`);
         options.warnings?.push(warning);
         break;

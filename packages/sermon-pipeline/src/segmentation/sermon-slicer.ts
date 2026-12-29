@@ -281,10 +281,10 @@ export async function refineSermonStartFromTranscript(options: {
   );
   if (openingCues.length === 0) return segmentation;
 
-  // Preserve exact cue timestamps and full text when cues are already ~25-45s chunks;
-  // only bucket into 30s slices when given dense auto-captions (>45 cues in 20 minutes).
+  // Preserve exact cue timestamps and full text for normal 25-45s transcription segments
+  // (~48 cues over 20 minutes); only bucket if a caller passes much denser caption lines.
   const timelineLines =
-    openingCues.length <= 45
+    openingCues.length <= 80
       ? openingCues.map((cue) => {
           const ts = Math.max(0, Math.floor(cue.startSeconds));
           const text = cue.text.replace(/\s+/g, " ").trim().split(" ").slice(0, 200).join(" ");
@@ -345,13 +345,15 @@ export async function refineSermonStartFromTranscript(options: {
     );
     if (!hasNearbyEvidence) return segmentation;
 
+    const rationaleNote =
+      typeof raw.rationale === "string" ? raw.rationale.trim() : "";
     const candidate: ServiceSegmentation = {
       ...segmentation,
       sermonStartSeconds: refinedStart,
       introEndSeconds: refinedStart,
       introStartSeconds: Math.max(0, refinedStart - 180),
-      rationale: raw.rationale?.trim()
-        ? `${segmentation.rationale} (Refined start to ${formatSeconds(refinedStart)}: ${raw.rationale.trim()})`
+      rationale: rationaleNote
+        ? `${segmentation.rationale} (Refined start to ${formatSeconds(refinedStart)}: ${rationaleNote})`
         : segmentation.rationale,
     };
 

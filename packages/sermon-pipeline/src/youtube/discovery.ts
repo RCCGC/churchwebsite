@@ -191,7 +191,7 @@ export async function fetchChannelBackfillEntries(
         });
       }
     } catch (error) {
-      const message = `Could not list tab ${tabUrl}: ${error instanceof Error ? error.message : String(error)}`;
+      const message = `Could not list tab ${tabUrl}: ${describeYtDlpError(error)}`;
       console.warn(message);
       tabErrors.push(message);
     }
