@@ -365,8 +365,8 @@ export async function writeSermonDraft(
   const existing = await inspectExistingSermon(client, video.youtubeId);
   const { targetPublishedId: publishedId, draftId } = existing;
   const sermonDurationSeconds = Math.max(
-    60,
-    segmentation.sermonEndSeconds - segmentation.sermonStartSeconds,
+    1,
+    Math.round(segmentation.sermonEndSeconds - segmentation.sermonStartSeconds),
   );
   const duration = formatSeconds(sermonDurationSeconds);
   const allWarnings = [...attribution.warnings, ...extracted.warnings];
