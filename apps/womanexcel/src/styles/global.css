@@ -3637,7 +3637,14 @@ html {
 @media (max-width: 780px) {
     .we-nav__lockup { display: none; }
     .we-nav__link { padding: .42rem .75rem; font-size: .76rem; }
-    .we-nav__cta--desktop { padding: .5rem .9rem; font-size: .74rem; }
+    .we-nav__cta--desktop { padding: .5rem .9rem; font-size: .74rem; white-space: nowrap; }
+}
+
+@media (max-width: 600px) {
+    .we-nav { gap: .4rem; padding-inline: .6rem; }
+    .we-nav__list { gap: 0; }
+    .we-nav__link { padding-inline: .5rem; font-size: .72rem; }
+    .we-nav__cta--desktop { padding-inline: .7rem; font-size: .72rem; }
 }
 
 @media (max-width: 449.98px) {
@@ -3971,6 +3978,16 @@ h1, h2, h3, blockquote {
     align-items: center;
     gap: .7rem 1.25rem;
 }
+.we-gather-glass__links .we-line-link { font-size: .78rem; }
+
+/* On phones, keep the group photo's faces above the text instead of behind it */
+@media (max-width: 600px) {
+    .we-gather-panel:first-child { min-height: 34.5rem; }
+    .we-gather-panel:first-child .we-gather-panel__photo {
+        height: 17.5rem;
+        mask-image: linear-gradient(black 72%, transparent);
+    }
+}
 
 .we-album-tabs {
     display: flex;
@@ -3998,7 +4015,9 @@ h1, h2, h3, blockquote {
 .we-album-tab[aria-current] { border-color: transparent; color: white; background: var(--cew-violet-deep); box-shadow: none; }
 .we-album-tab__count { font-size: .74rem; font-weight: 600; opacity: .72; }
 
-.we-album { padding-block: clamp(2rem, 4vw, 3.25rem); scroll-margin-top: 13rem; }
+.we-album { padding-block: clamp(2rem, 4vw, 3.25rem); scroll-margin-top: 6.25rem; }
+/* With one album showing, its link lands at the top of the page so the tabs stay in view */
+.we-albums[data-solo] .we-album { scroll-margin-top: 100vh; }
 .we-album .we-section-head { margin-bottom: clamp(1.25rem, 2.4vw, 2rem); }
 .we-album__summary { margin: .7rem 0 0; color: var(--cew-muted); font-size: 1.02rem; line-height: 1.6; }
 .we-album__grid {
@@ -4022,6 +4041,10 @@ h1, h2, h3, blockquote {
 }
 @media (max-width: 1000px) { .we-album__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .we-album__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; } }
+@media (max-width: 480px) {
+    .we-album-tabs { gap: .45rem; margin-top: 1rem; }
+    .we-album-tab { gap: .35rem; padding-inline: .8rem; font-size: .8rem; }
+}
 
 /* =========================================================================
    OPUS-INSPIRED SEA-GLASS YEAR-AT-A-GLANCE STITCHED CADENCE
