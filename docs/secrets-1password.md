@@ -1,6 +1,6 @@
 # Centralizing Secrets with 1Password Environments
 
-All shared configuration and credentials for `nosabecom/churchwebsite` live in **4 dedicated 1Password Environments** so local development and GitHub Actions share a single source of truth with zero plaintext `.env` files on disk.
+All shared configuration and credentials for `RCCGC/churchwebsite` live in **4 dedicated 1Password Environments** so local development and GitHub Actions share a single source of truth with zero plaintext `.env` files on disk.
 
 ## Security Guardrail: Scoped Read-Only Service Account
 
