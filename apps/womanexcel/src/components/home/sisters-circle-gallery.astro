@@ -1,0 +1,84 @@
+---
+import { Image } from "astro:assets";
+import photo01 from "../../../public/images/gatherings/sisters-circle-01.jpg";
+import photo02 from "../../../public/images/gatherings/sisters-circle-02.jpg";
+import photo03 from "../../../public/images/gatherings/sisters-circle-03.jpg";
+import photo04 from "../../../public/images/gatherings/sisters-circle-04.jpg";
+import photo05 from "../../../public/images/gatherings/sisters-circle-05.jpg";
+import photo06 from "../../../public/images/gatherings/sisters-circle-06.jpg";
+import photo07 from "../../../public/images/gatherings/sisters-circle-07.jpg";
+import photo08 from "../../../public/images/gatherings/sisters-circle-08.jpg";
+import photo09 from "../../../public/images/gatherings/sisters-circle-09.jpg";
+import photo10 from "../../../public/images/gatherings/sisters-circle-10.jpg";
+import photo11 from "../../../public/images/gatherings/sisters-circle-11.jpg";
+
+// Each file is already cropped to its tile shape: group 5:2, wide 5:3, tall 5:6.
+// Tiles are 3, 2 or 1 columns wide, and this order fills every row at 6, 4 and 2 columns.
+const photos = [
+    { asset: photo01, file: "01", shape: "group", caption: "The Sisters Circle together at the Christmas fellowship" },
+    { asset: photo02, file: "02", shape: "group", caption: "Eight sisters and a little one, smiling side by side" },
+    { asset: photo03, file: "03", shape: "tall", caption: "Eyes closed and hand raised in worship" },
+    { asset: photo04, file: "04", shape: "tall", caption: "A sister in pink sharing with the group" },
+    { asset: photo05, file: "05", shape: "wide", caption: "Listening as a sister in red shares with the group" },
+    { asset: photo06, file: "06", shape: "wide", caption: "Standing together in worship, Christmas headbands and all" },
+    { asset: photo07, file: "07", shape: "tall", caption: "A sister in a Santa hat speaking to the group" },
+    { asset: photo08, file: "08", shape: "tall", caption: "A sister in a reindeer headband speaking at the front" },
+    { asset: photo09, file: "09", shape: "wide", caption: "Trays of rice, stew, and salad ready to share" },
+    { asset: photo10, file: "10", shape: "tall", caption: "Sharing a joyful word" },
+    { asset: photo11, file: "11", shape: "tall", caption: "Sisters catching up with one another" },
+];
+
+const sizes = {
+    group: "(max-width: 1000px) 94vw, 48vw",
+    wide: "(max-width: 760px) 94vw, (max-width: 1000px) 47vw, 32vw",
+    tall: "(max-width: 760px) 47vw, (max-width: 1000px) 24vw, 16vw",
+};
+---
+
+<div class="we-circle-gallery" role="group" aria-labelledby="sisters-circle-gallery-heading" data-lightbox-group>
+    <div class="we-circle-gallery__head" data-animate>
+        <h3 id="sisters-circle-gallery-heading">Moments from <em>Sisters Circle.</em></h3>
+        <p>Worship, good food, and sisterhood at our Christmas fellowship.</p>
+    </div>
+
+    <ul class="we-circle-gallery__grid" data-animate data-delay="70">
+        {photos.map((photo) => (
+            <li class={`we-circle-gallery__item we-circle-gallery__item--${photo.shape}`}>
+                <button
+                    type="button"
+                    class="we-reel-cell"
+                    data-gallery-open
+                    data-gallery-src={`/images/gatherings/sisters-circle-${photo.file}.jpg`}
+                    data-gallery-caption={photo.caption}
+                    aria-label={`View larger: ${photo.caption}`}
+                >
+                    <Image
+                        src={photo.asset}
+                        alt={photo.caption}
+                        loading="lazy"
+                        decoding="async"
+                        format="webp"
+                        quality={80}
+                        widths={photo.shape === "tall" ? [240, 400, 640] : [400, 720, 1200]}
+                        sizes={sizes[photo.shape as keyof typeof sizes]}
+                    />
+                </button>
+            </li>
+        ))}
+    </ul>
+
+    <dialog class="we-lightbox" data-gallery-dialog aria-label="Sisters Circle photo viewer">
+        <div class="we-lightbox__inner">
+            <button type="button" class="we-lightbox__close" data-gallery-close aria-label="Close photo viewer">×</button>
+            <img data-gallery-image alt="" />
+            <div class="we-lightbox__foot">
+                <p data-gallery-description aria-live="polite"></p>
+                <div class="we-lightbox__nav">
+                    <button type="button" data-gallery-previous aria-label="Previous photo">←</button>
+                    <span data-gallery-count></span>
+                    <button type="button" data-gallery-next aria-label="Next photo">→</button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+</div>

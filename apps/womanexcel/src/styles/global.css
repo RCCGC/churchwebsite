@@ -3912,6 +3912,57 @@ h1, h2, h3, blockquote {
 }
 
 /* =========================================================================
+   SISTERS CIRCLE PHOTO GALLERY
+   ========================================================================= */
+
+.we-circle-gallery { margin-top: clamp(2.75rem, 5vw, 4.25rem); }
+
+.we-circle-gallery__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: .6rem 1.5rem;
+    margin-bottom: 1.35rem;
+}
+.we-circle-gallery__head h3 {
+    margin: 0;
+    color: var(--cew-ink);
+    font-family: var(--font-serif);
+    font-size: clamp(1.9rem, 3.4vw, 2.9rem);
+    font-weight: 400;
+    line-height: 1;
+}
+.we-circle-gallery__head h3 em { color: var(--cew-berry); font-style: italic; }
+.we-circle-gallery__head p { margin: 0; color: var(--cew-muted); font-size: 1rem; line-height: 1.5; }
+
+.we-circle-gallery__grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .85rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.we-circle-gallery__item--group { grid-column: span 3; aspect-ratio: 5 / 2; }
+.we-circle-gallery__item--wide { grid-column: span 2; }
+.we-circle-gallery__item--tall { aspect-ratio: 5 / 6; }
+
+/* The tall tiles set each row's height and the wide ones stretch to match, so the edges line up */
+.we-circle-gallery .we-reel-cell { height: 100%; }
+.we-circle-gallery .we-reel-cell img { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
+
+@media (max-width: 1000px) {
+    .we-circle-gallery__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .we-circle-gallery__item--group { grid-column: 1 / -1; }
+}
+
+@media (max-width: 760px) {
+    .we-circle-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .we-circle-gallery__item--wide { aspect-ratio: 5 / 3; }
+}
+
+/* =========================================================================
    OPUS-INSPIRED SEA-GLASS YEAR-AT-A-GLANCE STITCHED CADENCE
    ========================================================================= */
 
