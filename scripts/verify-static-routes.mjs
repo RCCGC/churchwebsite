@@ -23,7 +23,7 @@ const sites = [
   {
     name: "Woman Excel",
     directory: "apps/womanexcel/dist",
-    requiredRoutes: ["/", "/contact/", "/newsletters/"],
+    requiredRoutes: ["/", "/contact/", "/gallery/", "/newsletters/"],
   },
 ];
 

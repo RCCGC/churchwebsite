@@ -6,6 +6,7 @@ import Gallery from "../../components/conference/gallery.astro";
 import Schedule from "../../components/conference/schedule.astro";
 import Speakers from "../../components/conference/speakers.astro";
 import { speakers } from "../../components/conference/2025/speakers";
+import { conference2025Photos } from "../../data/gallery";
 
 const imageRoot = "/images/conference/2025";
 
@@ -26,44 +27,6 @@ const schedule = [
     { day: "Sunday · May 18", title: "Excel in Everything", description: "Word ministration by Pastor Ngozi Elendu, grounded in the 2025 conference theme." },
     { day: "Sunday · May 18", title: "Closing", description: "Vote of thanks, offering, special announcement, thanksgiving, and benediction." },
 ];
-
-const galleryAlts = [
-    "Women praying together around a table at Woman Excel 2025",
-    "Two women sharing a prayerful moment at Woman Excel 2025",
-    "A group of women worshipping together at Woman Excel 2025",
-    "Two attendees singing together during Woman Excel 2025",
-    "Women standing together in prayer at Woman Excel 2025",
-    "Two women connecting during the 2025 conference",
-    "An attendee in a purple Excel sweatshirt during the conference",
-    "Women praying together during the 2025 gathering",
-    "Two women greeting one another at Woman Excel 2025",
-    "Women gathered around a conference table",
-    "Two attendees smiling together at Woman Excel 2025",
-    "Women holding hands in prayer during the conference",
-    "A group of attendees praying together at Woman Excel 2025",
-    "Two women holding hands during a prayer session",
-    "An attendee listening during the Woman Excel gathering",
-    "Two women together on the conference stage",
-    "A conference attendee seated at a decorated table",
-    "Women standing together for prayer at Woman Excel 2025",
-    "Women worshipping together during a conference session",
-    "The Woman Excel team gathered around a conference table",
-    "The Woman Excel team posing together after a session",
-    "Women praying and recording a moment from Woman Excel 2025",
-    "Women connecting in prayer during the conference",
-    "The full Woman Excel 2025 gathering on stage",
-    "A woman leading prayer during Woman Excel 2025",
-    "Two women standing together during a conference session",
-    "Two attendees holding hands in prayer",
-    "Women sharing a prayerful moment at Woman Excel 2025",
-    "Two women praying together during the gathering",
-    "A group of women worshipping during Woman Excel 2025",
-];
-
-const gallery = galleryAlts.map((alt, index) => ({
-    src: `${imageRoot}/gallery-${String(index + 1).padStart(2, "0")}.jpg`,
-    alt,
-}));
 ---
 
 <Layout title="2025: Excel" variant="conference">
@@ -137,5 +100,5 @@ const gallery = galleryAlts.map((alt, index) => ({
     </section>
 
     <Speakers speakers={speakers} />
-    <Gallery year="2025" heading="Conference Gallery" items={gallery} />
+    <Gallery year="2025" heading="Conference Gallery" items={conference2025Photos} />
 </Layout>

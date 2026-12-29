@@ -3252,7 +3252,8 @@ html {
     text-transform: uppercase;
 }
 .we-masthead p:last-child { text-align: right; }
-.we-masthead > span {
+.we-masthead > :is(span, h1) {
+    margin: 0;
     font-family: var(--font-serif);
     font-size: clamp(1.5rem, 2.5vw, 2.15rem);
     font-weight: 400;
@@ -3912,31 +3913,10 @@ h1, h2, h3, blockquote {
 }
 
 /* =========================================================================
-   SISTERS CIRCLE PHOTO GALLERY
+   PHOTO MOSAIC, HOMEPAGE PREVIEW & GALLERY ALBUMS
    ========================================================================= */
 
-.we-circle-gallery { margin-top: clamp(2.75rem, 5vw, 4.25rem); }
-
-.we-circle-gallery__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: .6rem 1.5rem;
-    margin-bottom: 1.35rem;
-}
-.we-circle-gallery__head h3 {
-    margin: 0;
-    color: var(--cew-ink);
-    font-family: var(--font-serif);
-    font-size: clamp(1.9rem, 3.4vw, 2.9rem);
-    font-weight: 400;
-    line-height: 1;
-}
-.we-circle-gallery__head h3 em { color: var(--cew-berry); font-style: italic; }
-.we-circle-gallery__head p { margin: 0; color: var(--cew-muted); font-size: 1rem; line-height: 1.5; }
-
-.we-circle-gallery__grid {
+.we-mosaic {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: .85rem;
@@ -3944,23 +3924,104 @@ h1, h2, h3, blockquote {
     padding: 0;
     list-style: none;
 }
-.we-circle-gallery__item--group { grid-column: span 3; aspect-ratio: 5 / 2; }
-.we-circle-gallery__item--wide { grid-column: span 2; }
-.we-circle-gallery__item--tall { aspect-ratio: 5 / 6; }
+.we-mosaic__item { display: block; }
+.we-mosaic__item--group { grid-column: span 3; aspect-ratio: 5 / 2; }
+.we-mosaic__item--wide { grid-column: span 2; }
+.we-mosaic__item--tall { aspect-ratio: 5 / 6; }
 
-/* The tall tiles set each row's height and the wide ones stretch to match, so the edges line up */
-.we-circle-gallery .we-reel-cell { height: 100%; }
-.we-circle-gallery .we-reel-cell img { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
+/* The tall tiles set each row's height and the others stretch to match, so the edges line up */
+.we-mosaic .we-reel-cell { height: 100%; }
+.we-mosaic .we-reel-cell img { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
 
+@media (min-width: 1000.02px) {
+    .we-circle-preview .we-mosaic__item--group { aspect-ratio: auto; }
+    .we-circle-preview .we-mosaic__item:last-child { display: none; }
+}
 @media (max-width: 1000px) {
-    .we-circle-gallery__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .we-circle-gallery__item--group { grid-column: 1 / -1; }
+    .we-mosaic { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .we-mosaic__item--group { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+    .we-mosaic { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .we-mosaic__item--wide { aspect-ratio: 5 / 3; }
 }
 
-@media (max-width: 760px) {
-    .we-circle-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-    .we-circle-gallery__item--wide { aspect-ratio: 5 / 3; }
+.we-circle-preview { margin-top: clamp(2.5rem, 4.5vw, 3.75rem); }
+.we-circle-preview__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: .6rem 1.5rem;
+    margin-bottom: 1.25rem;
 }
+.we-circle-preview__head h3 {
+    margin: 0;
+    color: var(--cew-ink);
+    font-family: var(--font-serif);
+    font-size: clamp(1.9rem, 3.4vw, 2.9rem);
+    font-weight: 400;
+    line-height: 1;
+}
+.we-circle-preview__head h3 em { color: var(--cew-berry); font-style: italic; }
+
+.we-gather-glass__links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .7rem 1.25rem;
+}
+
+.we-album-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .55rem;
+    margin-top: 1.5rem;
+}
+.we-album-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.75rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    padding: .5rem 1.1rem;
+    color: var(--cew-ink);
+    background: rgb(255 255 255 / 62%);
+    box-shadow: var(--glass-rim);
+    font-size: .88rem;
+    font-weight: 700;
+    transition: color .25s ease, background-color .25s ease;
+}
+.we-album-tab:hover { background: white; }
+.we-album-tab[aria-current] { border-color: transparent; color: white; background: var(--cew-violet-deep); box-shadow: none; }
+.we-album-tab__count { font-size: .74rem; font-weight: 600; opacity: .72; }
+
+.we-album { padding-block: clamp(2rem, 4vw, 3.25rem); scroll-margin-top: 13rem; }
+.we-album .we-section-head { margin-bottom: clamp(1.25rem, 2.4vw, 2rem); }
+.we-album__summary { margin: .7rem 0 0; color: var(--cew-muted); font-size: 1.02rem; line-height: 1.6; }
+.we-album__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .85rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.we-album__play {
+    position: absolute;
+    right: .65rem;
+    bottom: .65rem;
+    border-radius: 999px;
+    padding: .38rem .78rem;
+    color: white;
+    background: rgb(32 16 43 / 78%);
+    font-size: .74rem;
+    font-weight: 700;
+}
+@media (max-width: 1000px) { .we-album__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .we-album__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; } }
 
 /* =========================================================================
    OPUS-INSPIRED SEA-GLASS YEAR-AT-A-GLANCE STITCHED CADENCE
