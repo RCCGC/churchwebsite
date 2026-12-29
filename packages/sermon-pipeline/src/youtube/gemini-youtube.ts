@@ -66,6 +66,8 @@ export interface GeminiYouTubeSegmentationResult {
   belowMinDuration?: boolean;
   detectedPreacherName?: string;
   preacherEvidence?: string;
+  /** Reviewer-visible warnings when coarse scan tail recovery left an uncertain end boundary. */
+  warnings?: string[];
 }
 
 async function callGeminiWithYouTubePart<T>(options: {
@@ -204,8 +206,10 @@ export async function segmentYouTubeVideoWithGemini(options: {
   };
 
   const timelineEntries: string[] = [];
+  const scanWarnings: string[] = [];
   let maxObservedEnd = 0;
   let consecutiveEmptyWindows = 0;
+  let uncertainTail: { scannedEnd: number; upperBound: number; probeFailed: boolean } | undefined;
 
   for (let start = 0; start < maxScanDuration; start += windowSize) {
     const end = Math.min(maxScanDuration, start + windowSize);
@@ -263,15 +267,20 @@ export async function segmentYouTubeVideoWithGemini(options: {
     } catch (error) {
       // Retry once if the fast scan model returned malformed JSON; recover partial tail on media-range 400 when duration is unknown.
       const msg = error instanceof Error ? error.message : String(error);
-      if (!knownDuration && start > 0 && isMediaRangeError(msg)) {
+      const canRecoverWindow =
+        !knownDuration &&
+        ((start > 0 && isMediaRangeError(msg)) ||
+          (start === 0 && isConfirmedRangeOffsetError(msg) && !isStartOffsetRangeError(msg)));
+      if (canRecoverWindow) {
         if (!isStartOffsetRangeError(msg) && end - start > 120) {
           let lo = start;
           let hi = end;
           let probes = 0;
+          let probeFailed = false;
+          let lastProbeError: unknown;
           while (hi - lo > 120 && probes < 4) {
             probes += 1;
             const probeEnd = lo + Math.floor((hi - lo) / 2);
-            if (probeEnd - lo < 60) break;
             try {
               const tailScan = await runWindowScan(lo, probeEnd, scanModel);
               recordScanSections(lo, probeEnd, tailScan.sections ?? []);
@@ -279,15 +288,42 @@ export async function segmentYouTubeVideoWithGemini(options: {
             } catch (probeError) {
               const probeMsg =
                 probeError instanceof Error ? probeError.message : String(probeError);
+              if (probeMsg.includes("JSON")) {
+                try {
+                  const retriedScan = await runWindowScan(lo, probeEnd, synthModel);
+                  recordScanSections(lo, probeEnd, retriedScan.sections ?? []);
+                  lo = probeEnd;
+                  continue;
+                } catch (retryError) {
+                  lastProbeError = retryError;
+                  probeFailed = true;
+                  console.warn(
+                    `  Coarse scan tail probe failed (${describeError(retryError)}); keeping timeline up to ${formatSeconds(Math.max(lo, maxObservedEnd))}.`,
+                  );
+                  break;
+                }
+              }
               if (!isMediaRangeError(probeMsg)) {
+                lastProbeError = probeError;
+                probeFailed = true;
                 console.warn(
-                  `  Coarse scan tail probe failed (${describeError(probeError)}); keeping timeline up to ${formatSeconds(maxObservedEnd)}.`,
+                  `  Coarse scan tail probe failed (${describeError(probeError)}); keeping timeline up to ${formatSeconds(Math.max(lo, maxObservedEnd))}.`,
                 );
                 break;
               }
               if (isStartOffsetRangeError(probeMsg)) break;
               hi = probeEnd;
             }
+          }
+          if (start === 0 && maxObservedEnd === 0 && probeFailed) {
+            throw lastProbeError ?? error;
+          }
+          if (hi > lo) {
+            uncertainTail = {
+              scannedEnd: Math.max(lo, maxObservedEnd),
+              upperBound: hi,
+              probeFailed,
+            };
           }
         }
         break;
@@ -396,13 +432,31 @@ export async function segmentYouTubeVideoWithGemini(options: {
     synthPayload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   const raw = parseJsonObjectFromText<GeminiYouTubeSegmentationRaw>(synthText);
 
-  const segmentation = validateSegmentationBounds(raw, totalDuration, fallbackServiceType);
+  const boundsDuration = uncertainTail
+    ? Math.max(totalDuration, uncertainTail.upperBound)
+    : totalDuration;
+  let segmentation = validateSegmentationBounds(raw, boundsDuration, fallbackServiceType);
+
+  if (
+    uncertainTail &&
+    (uncertainTail.probeFailed || segmentation.sermonEndSeconds >= uncertainTail.scannedEnd - 120)
+  ) {
+    if (uncertainTail.upperBound > segmentation.sermonEndSeconds) {
+      segmentation = { ...segmentation, sermonEndSeconds: uncertainTail.upperBound };
+    }
+    scanWarnings.push(
+      uncertainTail.probeFailed
+        ? `Coarse scan tail recovery stopped early at ${formatSeconds(uncertainTail.scannedEnd)} (recording may continue up to ${formatSeconds(uncertainTail.upperBound)}). Verify the sermon end time in Studio.`
+        : `Sermon reaches the uncertain coarse-scan end (${formatSeconds(uncertainTail.scannedEnd)}–${formatSeconds(uncertainTail.upperBound)}); extended transcription window through ${formatSeconds(uncertainTail.upperBound)}. Verify the sermon end time in Studio.`,
+    );
+  }
 
   return {
     segmentation,
     detectedDurationSeconds: totalDuration,
     detectedPreacherName: raw.detectedPreacherName?.trim() || undefined,
     preacherEvidence: raw.preacherVisualOrIntroEvidence?.trim() || undefined,
+    ...(scanWarnings.length > 0 ? { warnings: scanWarnings } : {}),
   };
 }
 
@@ -626,11 +680,23 @@ function describeError(error: unknown): string {
   return sanitizeLogText(error instanceof Error ? error.message : String(error));
 }
 
-/** A 400 that explicitly reports the requested offset/range is past the recording boundary. */
+/** Rejects schema/field/generation-config 400s that happen to mention an offset field or "out of range". */
+const NON_MEDIA_VALIDATION_ERROR_RE =
+  /\b(?:unknown name|unknown field|invalid field|temperature|top_?[pk]|candidate_?count|max_?output_?tokens|generation_?config|response_?schema)\b/i;
+
+/** A 400 that explicitly reports the requested media offset/range is past the recording boundary. */
 function isConfirmedRangeOffsetError(message: string): boolean {
+  if (!message.includes("(400)") || NON_MEDIA_VALIDATION_ERROR_RE.test(message)) {
+    return false;
+  }
   return (
-    message.includes("(400)") &&
-    /out[ -]of[ -]range|(?:start|end)[ _]?offset|exceeds?\b.*\bduration|(?:past|beyond)\b.*\bend\b/i.test(
+    /(?:start|end)[ _]?offset\b[^.\n]{0,60}\b(?:out[ -]of[ -]range|exceeds?|past|beyond|greater|larger|after|invalid|longer|duration|length|video|media|end)/i.test(
+      message,
+    ) ||
+    /(?:out[ -]of[ -]range|exceeds?|past|beyond)\b[^.\n]{0,40}\b(?:(?:start|end)[ _]?offset|duration|video|media|clip|recording|end\b)/i.test(
+      message,
+    ) ||
+    /(?:video|media|clip|recording)\b[^.\n]{0,40}\b(?:duration|length|end)\b[^.\n]{0,40}\b(?:exceeded|short|smaller|out[ -]of[ -]range)/i.test(
       message,
     )
   );
@@ -777,6 +843,7 @@ export async function transcribeYouTubeRangeWithGemini(options: {
         // When chunkEnd overshoots the recording length (not startOffset already past the end),
         // binary-search the remaining window in at most 4 probes to recover the valid tail.
         let recoveredUntil = chunkStart;
+        let probeInterrupted = false;
         if (!isStartOffsetRangeError(msg) && chunkEnd - chunkStart > 45) {
           let lo = chunkStart;
           let hi = chunkEnd;
@@ -785,7 +852,6 @@ export async function transcribeYouTubeRangeWithGemini(options: {
             probes += 1;
             const probeStart = lo === chunkStart ? chunkStart : Math.max(chunkStart, lo - overlap);
             const probeEnd = lo + Math.floor((hi - lo) / 2);
-            if (probeEnd - probeStart < 20) break;
             try {
               const tailCues = await transcribeChunk(probeStart, probeEnd);
               chunkOutputs.push({ chunkStart: probeStart, cues: tailCues });
@@ -795,6 +861,7 @@ export async function transcribeYouTubeRangeWithGemini(options: {
               const probeMsg =
                 probeError instanceof Error ? probeError.message : String(probeError);
               if (!isMediaRangeError(probeMsg)) {
+                probeInterrupted = true;
                 console.warn(
                   `  Tail recovery probe failed (${describeError(probeError)}); keeping cues transcribed up to ${formatSeconds(recoveredUntil)}.`,
                 );
@@ -822,7 +889,10 @@ export async function transcribeYouTubeRangeWithGemini(options: {
           lastCueEnd > 0 && lastCueEnd < recoveredUntil
             ? `${formatSeconds(lastCueEnd)} (probed media up to ${formatSeconds(recoveredUntil)})`
             : formatSeconds(lastCueEnd || recoveredUntil);
-        const warning = `Transcript stops at ${stopLabel}: YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)}). Verify the sermon end time.`;
+        const detail = probeInterrupted
+          ? "tail recovery stopped early after a transient error"
+          : `YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)})`;
+        const warning = `Transcript stops at ${stopLabel}: ${detail}. Verify the sermon end time.`;
         console.warn(`  ${warning}`);
         options.warnings?.push(warning);
         break;

@@ -1788,7 +1788,7 @@ test("retries transient HTTP failures only, within a bounded number of attempts"
 
 test("YouTube transcription only stops early when the media really ended", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const transcribe = (errorBody: string, knownDurationSeconds?: number) => {
+  const transcribe = (errorBody: string, knownDurationSeconds?: number, failOnCall = 2) => {
     const warnings: string[] = [];
     let calls = 0;
     const cues = transcribeYouTubeRangeWithGemini({
@@ -1802,7 +1802,7 @@ test("YouTube transcription only stops early when the media really ended", async
       retryDelayMs: 0,
       fetchImpl: async () => {
         calls += 1;
-        if (calls > 1) return new Response(errorBody, { status: 400 });
+        if (calls >= failOnCall) return new Response(errorBody, { status: 400 });
         const text = JSON.stringify({ segments: [{ startSeconds: 0, endSeconds: 30, text: "Hello church." }] });
         return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
       },
@@ -1815,12 +1815,17 @@ test("YouTube transcription only stops early when the media really ended", async
   assert.equal(ended.warnings.length, 1);
   assert.match(ended.warnings[0], /Transcript stops at/);
 
-  // Same error far before the verified end, an ambiguous malformed error within verified length,
-  // or an unrelated 400 must not truncate silently.
+  // Same error far before the verified end, an ambiguous malformed error on the final verified chunk,
+  // schema/field validation errors, or an unrelated 400 must not truncate silently.
   await assert.rejects(transcribe("The start offset is out of range.", 7200).cues, /400/);
   await assert.rejects(transcribe("API key not valid.").cues, /API key not valid/);
   await assert.rejects(
-    transcribe("Unable to process input: empty, corrupted, or malformed.", 1080).cues,
+    transcribe("Unable to process input: empty, corrupted, or malformed.", 1080, 3).cues,
+    /400/,
+  );
+  await assert.rejects(transcribe('Unknown name "endOffset"', 720, 2).cues, /400/);
+  await assert.rejects(
+    transcribe("generation_config.temperature out of range", 720, 2).cues,
     /400/,
   );
 
@@ -1973,7 +1978,66 @@ test("segmentYouTubeVideoWithGemini recovers partial final scan window on unknow
     },
   });
   assert.ok(scanned.detectedDurationSeconds >= 4900, `expected recovered duration >= 4900s, got ${scanned.detectedDurationSeconds}`);
-  assert.ok(scanned.segmentation.sermonEndSeconds >= 4900);
+  // Sermon approaching the uncertain binary-search end widens to the upper bound (5062s) and warns reviewers.
+  assert.ok(scanned.segmentation.sermonEndSeconds >= 5008, `expected widened end >= 5008s, got ${scanned.segmentation.sermonEndSeconds}`);
+  assert.equal(scanned.warnings?.length, 1);
+  assert.match(scanned.warnings![0], /uncertain coarse-scan end/i);
+
+  // Explicit end-offset overshoot in window 0 (e.g. a 20-minute unknown-duration service) recovers cleanly.
+  const shortService = await segmentYouTubeVideoWithGemini({
+    video: unknownDurVideo,
+    people: samplePeople,
+    apiKey: "test",
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata;
+      if (!meta) {
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      serviceType: "Mid-week Service",
+                      sermonStartSeconds: 120,
+                      sermonEndSeconds: 1125,
+                      introStartSeconds: 0,
+                      introEndSeconds: 120,
+                      rationale: "Short mid-week service.",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      const start = Number.parseInt(meta.startOffset ?? "0", 10);
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end > 1200) return new Response("end_offset exceeds video duration", { status: 400 });
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    sections: [{ kind: "main_sermon", startSeconds: 0, endSeconds: end - start, summary: "Teaching" }],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  });
+  assert.ok(shortService.detectedDurationSeconds >= 1100);
+  assert.ok(shortService.segmentation.sermonEndSeconds >= 1200);
+  assert.equal(shortService.warnings?.length, 1);
 
   // Unrelated 400 error (e.g. invalid API key) must not be swallowed as end-of-recording.
   await assert.rejects(

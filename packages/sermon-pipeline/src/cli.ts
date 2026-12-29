@@ -264,6 +264,9 @@ async function processSingleVideo(options: {
         return null;
       }
       segmentation = nativeSeg.segmentation;
+      if (nativeSeg.warnings?.length) {
+        pipelineWarnings.push(...nativeSeg.warnings);
+      }
       if (nativeSeg.detectedDurationSeconds && !video.durationSeconds) {
         video.durationSeconds = nativeSeg.detectedDurationSeconds;
       }
