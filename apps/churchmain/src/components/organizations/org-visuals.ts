@@ -1,11 +1,14 @@
 import type { ImageMetadata } from "astro";
+import ChildrenTeachers from "../../assets/community/children-teachers.jpg";
 import ChoirFellowship from "../../assets/community/choir-fellowship.jpg";
 import ChoirLatest from "../../assets/community/choir-latest.jpg";
 import ChoirRobes from "../../assets/community/choir-robes.jpg";
 import CommunityFamily from "../../assets/community/community-family.jpg";
 import CommunityFoyer from "../../assets/community/community-foyer.jpg";
 import CommunityOutdoors from "../../assets/community/community-outdoors.jpg";
+import CongregationListening from "../../assets/community/congregation-listening.jpg";
 import HeroWorship from "../../assets/community/hero-worship.jpg";
+import MinistryChildren from "../../assets/community/ministry-children.jpg";
 import MinistryFamily from "../../assets/community/ministry-family.jpg";
 import MinistryMen from "../../assets/community/ministry-men.jpg";
 import MinistryMenWorship from "../../assets/community/ministry-men-worship.jpg";
@@ -21,6 +24,8 @@ export interface OrgGalleryItem {
     alt: string;
     caption: string;
     position?: string;
+    /** Spans the full gallery row, for group photos the standard 4:3 tile would cut off at the sides. */
+    wide?: boolean;
 }
 
 export interface OrgVisual {
@@ -62,7 +67,7 @@ const ORG_VISUAL_MAP: Record<string, OrgVisual> = {
             {
                 image: MinistryMen,
                 alt: "Men's Ministry brothers gathered together at RCCG Cornerstone Assembly in Saskatoon",
-                caption: "Brotherhood and fellowship — Cornerstone Men's Ministry",
+                caption: "Brotherhood and fellowship — Men of Valour",
                 position: "50% 34%",
             },
             {
@@ -73,25 +78,32 @@ const ORG_VISUAL_MAP: Record<string, OrgVisual> = {
             },
         ],
         tone: "sapphire",
-        eyebrow: "Men of Purpose",
-        ctaLabel: "Explore Men’s Ministry",
+        eyebrow: "Men of Valour",
+        ctaLabel: "Explore Men of Valour",
     },
     women: {
         image: MinistryWomen,
-        alt: "Women of Cornerstone Assembly gathered together in Sunday service in Saskatoon",
-        position: "45% 32%",
+        alt: "Cornerstone Excellent Women in matching pink “She Stands on the Word” sweatshirts smiling together around a cake at Woman Excel 2026",
+        position: "45% 45%",
         tone: "pine",
         eyebrow: "Cornerstone Excellent Women",
-        ctaLabel: "Explore Women’s Ministry",
+        ctaLabel: "Explore Excellent Women",
     },
     children: {
-        image: CommunityFoyer,
-        alt: "Cornerstone Assembly families and children smiling together in warm fellowship in the church foyer",
-        position: "52% 40%",
+        image: MinistryChildren,
+        alt: "Cornerstone Assembly children’s mass choir singing on stage in matching bright green T-shirts, with a young soloist at the front",
+        position: "55% 22%",
         detailImage: CommunityFamily,
         detailAlt: "A smiling young Cornerstone Assembly family holding their toddler outdoors in Saskatoon",
         detailPosition: "50% 24%",
         gallery: [
+            {
+                image: ChildrenTeachers,
+                alt: "Children’s Ministry teachers of RCCG Cornerstone Assembly standing together on the church stage wearing green fascinators",
+                caption: "Our Cornerstone Kingdom Kids teachers",
+                position: "50% 0%",
+                wide: true,
+            },
             {
                 image: CommunityFoyer,
                 alt: "Cornerstone Assembly parents and children smiling together after Sunday service",
@@ -112,16 +124,16 @@ const ORG_VISUAL_MAP: Record<string, OrgVisual> = {
             },
         ],
         tone: "burgundy",
-        eyebrow: "Cornerstone Kids",
-        ctaLabel: "Explore Children’s Ministry",
+        eyebrow: "Cornerstone Kingdom Kids",
+        ctaLabel: "Explore Kingdom Kids",
     },
     "youths-teenagers": {
         image: MinistryYouth,
         alt: "Young musicians playing bass guitar and keyboards during worship at Cornerstone Assembly",
         position: "68% 18%",
         tone: "umber",
-        eyebrow: "Next Generation",
-        ctaLabel: "Explore Youth & Teens",
+        eyebrow: "David Generation",
+        ctaLabel: "Explore David Generation",
     },
 
     // Service Units
@@ -200,7 +212,7 @@ const ORG_VISUAL_MAP: Record<string, OrgVisual> = {
         ctaLabel: "Explore Ushering",
     },
     drama: {
-        image: MinistryWomen,
+        image: CongregationListening,
         alt: "Expressive worship and creative ministry moments at RCCG Cornerstone Assembly",
         position: "46% 30%",
         tone: "umber",
