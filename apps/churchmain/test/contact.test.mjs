@@ -90,8 +90,8 @@ test("typed text cannot add HTML or extra email headers", async () => {
     message: "<script>alert(1)</script>",
   });
   assert.doesNotMatch(sent[0].body.subject, /[\r\n]/);
-  assert.doesNotMatch(sent[0].body.html, /<script>/);
-  assert.match(sent[0].body.html, /&lt;script&gt;/);
+  assert.ok(!sent[0].body.html.includes("<script>"));
+  assert.ok(sent[0].body.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
 });
 
 test("spam that fills the hidden field looks accepted but is never sent", async () => {
