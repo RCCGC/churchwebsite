@@ -1,5 +1,6 @@
 ---
 import ArrowIcon from "../arrow-icon.astro";
+import EnquiryForm from "./enquiry-form.astro";
 import { CHURCH_LINKS } from "../../data/church-links";
 
 const breezeForms = [
@@ -25,6 +26,8 @@ const breezeForms = [
         url: CHURCH_LINKS.forms.membership,
     },
 ] as const;
+
+const enquiryDescription = "Ask us anything. Your message goes straight to the church team, and we’ll reply by email.";
 ---
 
 <section class="cs-page-hero" aria-labelledby="contact-heading">
@@ -38,22 +41,31 @@ const breezeForms = [
             We’re here <em>for you.</em>
         </h1>
         <p class="cs-page-lead">
-            Whether you have an enquiry, need prayer or pastoral support, want to share a testimony, or are joining our church family, use our official forms or reach us directly below.
+            Whether you have an enquiry, need prayer or pastoral support, want to share a testimony, or are joining our church family, send us a message, use our official forms, or reach us directly below.
         </p>
     </div>
 </section>
 
-<section class="cs-page-band" aria-label="Church forms and contact information">
+<section class="cs-page-band" id="contact-forms" aria-label="Church forms and contact information">
     <div class="cs-shell cs-two-col">
-        <div class="cs-surface-card grid gap-5" data-animate data-spotlight data-breeze-hub>
+        <div class="cs-surface-card grid grid-cols-1 gap-5" data-animate data-spotlight data-breeze-hub>
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="cs-seg-track" role="group" aria-label="Choose a Cornerstone form" data-breeze-track>
                     <span class="cs-seg-slider" aria-hidden="true"></span>
-                    {breezeForms.map((item, idx) => (
+                    <button
+                        type="button"
+                        class="cs-seg-btn is-active"
+                        aria-pressed="true"
+                        data-form-tab="enquiry"
+                        data-form-desc={enquiryDescription}
+                    >
+                        General enquiry
+                    </button>
+                    {breezeForms.map((item) => (
                         <button
                             type="button"
-                            class={`cs-seg-btn ${idx === 0 ? "is-active" : ""}`}
-                            aria-pressed={idx === 0 ? "true" : "false"}
+                            class="cs-seg-btn"
+                            aria-pressed="false"
                             data-form-tab={item.id}
                             data-form-url={item.url}
                             data-form-title={item.title}
@@ -63,22 +75,26 @@ const breezeForms = [
                         </button>
                     ))}
                 </div>
-                <a class="cs-inline-arrow" href={breezeForms[0].url} target="_blank" rel="noreferrer" data-form-external>
+                <a class="cs-inline-arrow" href={breezeForms[0].url} target="_blank" rel="noreferrer" data-form-external hidden>
                     <span>Open in new tab</span>
                     <ArrowIcon />
                 </a>
             </div>
 
             <p style="margin:0; color:var(--ink-muted); font-size:0.95rem; line-height:1.6;" data-form-desc-out>
-                {breezeForms[0].description}
+                {enquiryDescription}
             </p>
 
+            <div data-enquiry-panel>
+                <EnquiryForm />
+            </div>
+
+            {/* The Breeze form loads when its tab is opened */}
             <iframe
                 class="block min-h-[38rem] w-full rounded-xl border border-black/10 bg-white"
-                src={breezeForms[0].url}
                 title={breezeForms[0].title}
-                loading="eager"
                 data-form-iframe
+                hidden
             >
                 Loading…
             </iframe>
@@ -188,6 +204,7 @@ const breezeForms = [
         const iframe = hub.querySelector<HTMLIFrameElement>("[data-form-iframe]");
         const ext = hub.querySelector<HTMLAnchorElement>("[data-form-external]");
         const desc = hub.querySelector<HTMLElement>("[data-form-desc-out]");
+        const enquiry = hub.querySelector<HTMLElement>("[data-enquiry-panel]");
 
         const moveSlider = (target: HTMLButtonElement) => {
             if (!slider) return;
@@ -236,7 +253,7 @@ const breezeForms = [
                 const url = tab.dataset.formUrl;
                 const title = tab.dataset.formTitle;
                 const copy = tab.dataset.formDesc;
-                if (!url || !iframe) return;
+                if (!iframe || !enquiry) return;
 
                 tabs.forEach((t) => {
                     const active = t === tab;
@@ -248,11 +265,22 @@ const breezeForms = [
                     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                     tab.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", inline: "center", block: "nearest" });
                 }
-                iframe.src = url;
-                if (title) iframe.title = title;
-                if (ext) ext.href = url;
+                // Only the Breeze tabs have a URL. The general enquiry form is built into the page.
+                enquiry.hidden = Boolean(url);
+                iframe.hidden = !url;
+                if (ext) ext.hidden = !url;
+                if (url) {
+                    // Coming back to the same form keeps what was already typed in it
+                    if (iframe.getAttribute("src") !== url) iframe.src = url;
+                    if (title) iframe.title = title;
+                    if (ext) ext.href = url;
+                }
                 if (desc && copy) desc.textContent = copy;
             });
         });
+
+        // Links such as /contact?form=prayer open that tab straight away
+        const wanted = new URLSearchParams(window.location.search).get("form");
+        tabs.find((tab) => tab.dataset.formTab === wanted)?.click();
     }
 </script>
