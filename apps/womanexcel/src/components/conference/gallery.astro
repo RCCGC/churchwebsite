@@ -1,0 +1,62 @@
+---
+import Lightbox from "../lightbox.astro";
+
+export interface GalleryItem {
+    src: string;
+    alt: string;
+    caption?: string;
+    href?: string;
+}
+
+interface Props {
+    year: string | number;
+    heading?: string;
+    items: GalleryItem[];
+    sectionId?: string;
+}
+
+const { year, heading = "Gallery & Media", items, sectionId = `conference-${year}-gallery` } = Astro.props as Props;
+---
+
+{items.length > 0 && (
+    <section class="we-section" aria-labelledby={sectionId} data-lightbox-group>
+        <div class="we-shell">
+            <div class="we-section-head" data-animate>
+                <div class="we-kicker-row">
+                    <span class="we-kicker-row__line"></span>
+                    <span class="we-kicker-row__num">Gallery</span>
+                    <span>{year}</span>
+                </div>
+                <h2 id={sectionId} class="we-display-h2">{heading}</h2>
+                <p>Faces, faith, and the moments we carried home.</p>
+            </div>
+
+            <ul class="we-gallery">
+                {items.map((item, index) => (
+                    <li class="we-gallery__item" data-animate data-delay={String(Math.min(index, 5) * 45)}>
+                        {item.href ? (
+                            <a href={item.href}>
+                                <img src={item.src} alt={item.alt} loading="lazy" decoding="async" />
+                                <span class="we-gallery__idx">{String(index + 1).padStart(2, "0")}</span>
+                            </a>
+                        ) : (
+                            <button
+                                type="button"
+                                data-gallery-open
+                                data-gallery-src={item.src}
+                                data-gallery-caption={item.caption ?? item.alt}
+                                aria-label={`View photo: ${item.alt}`}
+                            >
+                                <img src={item.src} alt={item.alt} loading="lazy" decoding="async" />
+                                <span class="we-gallery__idx">{String(index + 1).padStart(2, "0")}</span>
+                                <span class="we-gallery__view">View</span>
+                            </button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </div>
+
+        <Lightbox label={`${heading} photo viewer`} />
+    </section>
+)}

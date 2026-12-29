@@ -1,11 +1,14 @@
 # RCCG Cornerstone Assembly websites
 
+Sites: Church Main — still needs final approval · [Woman Excel](https://www.womanexcel.com/)
+
 This repository is a pnpm workspace containing multiple Astro websites for RCCG Cornerstone Assembly.
 
 ## Project Overview
 
 - `apps/churchmain` is the main RCCG Cornerstone Assembly site.
 - `apps/womanexcel` is the Woman Excel site.
+- `apps/studio` is the standalone Sanity Studio shared by both sites.
 - `packages/ui` contains the UI components shared by both sites.
 - Shared dependency versions are managed from the root `pnpm-workspace.yaml` catalog.
 - Each app is an Astro project using Tailwind CSS through `@tailwindcss/vite`.
@@ -14,14 +17,14 @@ This repository is a pnpm workspace containing multiple Astro websites for RCCG 
 
 ## Requirements
 
-- Node.js `>=22.12.0`
-- pnpm `11.9.0` or compatible with the lockfile
+- Node.js `26.x` (see `.nvmrc`)
+- pnpm `12.30.1` or compatible with the lockfile
 
 If pnpm is not already installed, use Corepack:
 
 ```sh
 corepack enable
-corepack prepare pnpm@11.9.0 --activate
+corepack prepare pnpm@12.30.1 --activate
 ```
 
 ## Getting Started
@@ -32,11 +35,24 @@ Install dependencies from the repository root:
 pnpm install
 ```
 
+Create one development environment file at the repository root. Church Main, Woman Excel, and the
+Studio all read this file when their development servers start:
+
+```powershell
+Copy-Item .env.example .env.development
+```
+
+Fill in `.env.development` once, then start any app normally. Production builds continue to use
+environment variables configured by their deployment platform rather than this development file.
+Development Blueprint helpers and watchers read the same root file. Values already set in the terminal
+take precedence over values from `.env.development`.
+
 Run one app locally:
 
 ```sh
 pnpm dev:churchmain
 pnpm dev:womanexcel
+pnpm dev:studio
 ```
 
 Short aliases are also available:
@@ -44,6 +60,7 @@ Short aliases are also available:
 ```sh
 pnpm d/c
 pnpm d/w
+pnpm d/s
 ```
 
 ## Building
@@ -59,6 +76,7 @@ Build one app:
 ```sh
 pnpm build:churchmain
 pnpm build:womanexcel
+pnpm build:studio
 ```
 
 Short aliases are also available:
@@ -67,7 +85,28 @@ Short aliases are also available:
 pnpm b
 pnpm b/c
 pnpm b/w
+pnpm b/s
 ```
+
+## Sanity content
+
+Church Main and Woman Excel share a Sanity Studio. Newsletter routes always read site-scoped Sanity
+content and builds fail closed if Sanity is missing or unavailable. Run `pnpm typegen` whenever the
+Studio schema or a typed GROQ query changes.
+
+See [`docs/sanity-foundation.md`](docs/sanity-foundation.md) for environment variables,
+authentication, SSH tunnelling, CORS, architecture, and rollback instructions. See
+[`docs/newsletter-deployments.md`](docs/newsletter-deployments.md) for the site-routed Sanity Function,
+Vercel hooks, retries, debounce behavior, and publishing verification.
+
+The remaining Sanity commands also have short aliases:
+
+| Command               | Alias       |
+| --------------------- | ----------- |
+| `pnpm deploy:studio`  | `pnpm dp/s` |
+| `pnpm schema:extract` | `pnpm s/e`  |
+| `pnpm typegen`        | `pnpm t/g`  |
+| `pnpm typegen:check`  | `pnpm t/c`  |
 
 ## Shared components
 
@@ -133,6 +172,21 @@ When adding styles:
 - Optimize large images before adding them to the repository.
 - Use meaningful `alt` text for images that communicate content.
 - Avoid committing generated output or local-only files.
+
+### Church Main Newsletter Updates
+
+The designated church communications lead owns newsletter copy and publishing. A developer or repository maintainer reviews and deploys the resulting pull request.
+
+New editions are authored in the Church Main section of Sanity Studio. Select the correct site-owned
+newsletter template, fill the editorial fields, and use Sanity's draft/publish state for review. Studio
+assigns the next Church Main issue number and generates the slug from the publication month. A second
+issue in one month adds its issue number to keep both routes stable. Woman Excel may use the same slug
+without a collision because uniqueness is site-scoped.
+
+The newest published issue automatically becomes the featured edition and the target of every “View
+latest newsletter” button. Older editions move to the archive automatically. Entries without images
+use a branded cover treatment, and an empty Sanity result shows a friendly empty state. Content is
+loaded during the static build, so there is no client-side loading state or runtime content request.
 
 ### Dependency Changes
 

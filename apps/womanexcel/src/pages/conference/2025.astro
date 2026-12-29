@@ -1,0 +1,104 @@
+---
+import { Slideshow } from "@churchwebsite/ui";
+import Layout from "../../layouts/layout.astro";
+import HostLink from "../../components/host-link.astro";
+import Gallery from "../../components/conference/gallery.astro";
+import Schedule from "../../components/conference/schedule.astro";
+import Speakers from "../../components/conference/speakers.astro";
+import { speakers } from "../../components/conference/2025/speakers";
+import { conference2025Photos } from "../../data/gallery";
+
+const imageRoot = "/images/conference/2025";
+
+const heroSlides = [
+    { src: `${imageRoot}/gallery-24.jpg`, alt: "Women gathered on stage at the 2025 Woman Excel International Conference", objectPosition: "center 40%" },
+    { src: `${imageRoot}/gallery-20.jpg`, alt: "The Woman Excel 2025 team gathered around a conference table", objectPosition: "center 35%" },
+    { src: `${imageRoot}/gallery-16.jpg`, alt: "Two women together at the 2025 Woman Excel International Conference", objectPosition: "center 20%" },
+    { src: `${imageRoot}/gallery-11.jpg`, alt: "Two attendees smiling together at Woman Excel 2025", objectPosition: "center 25%" },
+];
+
+const schedule = [
+    { day: "Saturday · May 17", time: "9:00 AM–3:00 PM", title: "Worship", description: "Opening prayer, a royal welcome, heartfelt praise, and worship." },
+    { day: "Saturday · May 17", title: "Altar of Travail", description: "Prayer for spiritual growth, family life, health, career, and business." },
+    { day: "Saturday · May 17", title: "Brunch & Networking", description: "The convener’s message, buffet, and time to connect." },
+    { day: "Saturday · May 17", title: "Breakout Sessions", description: "Morit Music, 21st-century Christian parenting, and the finance session “Treasure or Pleasure.”" },
+    { day: "Sunday · May 18", time: "9:00–11:30 AM", title: "Praise, Worship & Prayer", description: "Thanksgiving, praise, and a dedicated prayer session." },
+    { day: "Sunday · May 18", title: "Special Ministrations", description: "A playlet from the CEW Drama Group and music from the CEW Mass Choir." },
+    { day: "Sunday · May 18", title: "Excel in Everything", description: "Word ministration by Pastor Ngozi Elendu, grounded in the 2025 conference theme." },
+    { day: "Sunday · May 18", title: "Closing", description: "Vote of thanks, offering, special announcement, thanksgiving, and benediction." },
+];
+---
+
+<Layout title="2025: Excel" variant="conference">
+    <Slideshow slides={heroSlides} interval={6500} pauseControl label="Woman Excel 2025 conference highlights" class="we-hero we-hero--subpage we-community-carousel">
+        <div class="we-hero__scrim" aria-hidden="true"></div>
+        <canvas class="we-hero__motes" data-hero-motes aria-hidden="true"></canvas>
+
+        <div class="we-hero__content">
+            <div class="we-hero__main">
+                <span class="we-tag we-tag--gold">Woman Excel International Conference · 2025</span>
+                <h1 class="we-conf-art-heading"><img class="we-conf-art we-conf-art--excel" src={`${imageRoot}/excel-theme.png`} alt="Excel" /></h1>
+                <blockquote class="we-conf-quote">
+                    <p>“Therefore, as ye abound in every thing, in faith, and utterance, and knowledge, and in all diligence, and in your love to us, see that ye abound in this grace also.”</p>
+                    <cite>2 Corinthians 8:7</cite>
+                </blockquote>
+                <p class="we-conf-meta">May 17–18, 2025 · RCCG Cornerstone Assembly · 70-3904 Millar Avenue</p>
+            </div>
+            <div class="we-hero__aside">
+                <HostLink />
+            </div>
+        </div>
+    </Slideshow>
+
+    <section class="we-section" aria-labelledby="conference-2025-intro">
+        <div class="we-shell">
+            <div class="we-conf-story we-conf-story--poster">
+                <figure class="we-conf-story__media we-conf-story__media--poster" data-animate data-tilt>
+                    <img src={`${imageRoot}/poster.jpg`} alt="Woman Excel International Conference 2025 poster for the theme Excel" loading="lazy" />
+                </figure>
+                <div class="we-conf-story__card" data-animate data-delay="90" data-spotlight>
+                    <div class="we-kicker-row">
+                        <span class="we-kicker-row__line"></span>
+                        <span class="we-kicker-row__num">01</span>
+                        <span>May 17–18, 2025</span>
+                    </div>
+                    <h2 id="conference-2025-intro" class="we-display-h2">A weekend<br /><em>to Excel.</em></h2>
+                    <p>
+                        Woman Excel 2025 brought women together for worship, prayer, practical teaching, brunch, and meaningful connection under the theme “Excel.”
+                    </p>
+                    <p>
+                        The two-day gathering explored spiritual growth, family life, wellness, parenting, finance, career, and business before closing with a special Sunday service.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <Schedule year="2025" items={schedule} />
+
+    <section class="we-section" aria-labelledby="conference-2025-original-programme">
+        <div class="we-shell">
+            <div class="we-section-head we-section-head--compact" data-animate>
+                <div class="we-kicker-row">
+                    <span class="we-kicker-row__line"></span>
+                    <span class="we-kicker-row__num">Archive</span>
+                    <span>Original programme</span>
+                </div>
+                <h2 id="conference-2025-original-programme" class="we-display-h2">The weekend,<br /><em>as planned.</em></h2>
+            </div>
+            <div class="we-programme-grid">
+                <figure class="we-programme-card" data-animate data-tilt>
+                    <img src={`${imageRoot}/agenda-saturday.jpg`} alt="Saturday May 17 Woman Excel 2025 programme" loading="lazy" decoding="async" />
+                    <figcaption>01 · Saturday · May 17</figcaption>
+                </figure>
+                <figure class="we-programme-card" data-animate data-delay="90" data-tilt>
+                    <img src={`${imageRoot}/agenda-sunday.jpg`} alt="Sunday May 18 Woman Excel 2025 programme" loading="lazy" decoding="async" />
+                    <figcaption>02 · Sunday · May 18</figcaption>
+                </figure>
+            </div>
+        </div>
+    </section>
+
+    <Speakers speakers={speakers} />
+    <Gallery year="2025" heading="Conference Gallery" items={conference2025Photos} />
+</Layout>

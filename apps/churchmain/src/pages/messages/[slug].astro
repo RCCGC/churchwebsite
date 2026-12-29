@@ -1,0 +1,290 @@
+---
+import Layout from "../../layouts/layout.astro";
+import { getMessages, type Message } from "../../data/messages";
+
+export async function getStaticPaths() {
+    const messages = await getMessages();
+    return messages.map((message) => ({
+        params: { slug: message.slug },
+        props: { message },
+    }));
+}
+
+const { message } = Astro.props as { message: Message };
+
+const HONORIFIC_PREFIX =
+    /^(?:pastor|minister|evangelist|deaconess|deacon|brother|sister|guest)\s+/i;
+const speakerInitials = message.speaker
+    .replace(HONORIFIC_PREFIX, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "CA";
+---
+
+<Layout
+    title={message.seo.title}
+    description={message.seo.description}
+>
+    <article>
+        <section class="cs-page-hero" aria-labelledby="message-title">
+            <div class="cs-shell cs-page-hero__inner">
+                <nav class="cs-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span aria-hidden="true">›</span>
+                    <a href="/messages/archive">Messages</a>
+                    <span aria-hidden="true">›</span>
+                    <span aria-current="page">{message.series}</span>
+                </nav>
+
+                <h1 class="cs-page-h1" id="message-title">{message.title}</h1>
+                <p class="cs-page-lead">{message.summary}</p>
+
+                <div class="pt-4">
+                    <div
+                        class="cs-video-stage"
+                        data-video-stage
+                        data-youtube-id={message.youtubeId}
+                        data-sermon-start={String(message.sermonStartSeconds)}
+                    >
+                        <img
+                            class="cs-video-stage__bg"
+                            src={`https://i.ytimg.com/vi/${message.youtubeId}/hqdefault.jpg`}
+                            alt=""
+                            loading="eager"
+                            onerror="this.style.display='none'"
+                        />
+                        <div class="cs-video-stage__scrim" aria-hidden="true"></div>
+                        <canvas class="cs-wave-canvas" data-wave-canvas aria-hidden="true"></canvas>
+
+                        <button
+                            class="cs-video-stage__play"
+                            type="button"
+                            data-video-play
+                            data-magnetic
+                            aria-label={`Load video for ${message.title}`}
+                        >
+                            <span class="grid size-11 place-items-center rounded-full bg-[#0a1714] text-[#f5be58]" aria-hidden="true">
+                                <svg class="ml-0.5 size-5 fill-current" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5Z" /></svg>
+                            </span>
+                            <span>Watch message · {message.duration}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="cs-page-band" aria-label="Message details and transcript">
+            <div class="cs-shell grid gap-10">
+                <div class="cs-meta-strip" data-animate>
+                    <div class="cs-meta-strip__item">
+                        <div class="flex items-center gap-3.5">
+                            {message.speakerProfile.photoUrl ? (
+                                <img
+                                    src={message.speakerProfile.photoUrl}
+                                    alt={message.speakerProfile.photoAlt ?? ""}
+                                    width={message.speakerProfile.photoWidth}
+                                    height={message.speakerProfile.photoHeight}
+                                    loading="lazy"
+                                    decoding="async"
+                                    class="size-12 shrink-0 rounded-full border border-black/10 object-cover"
+                                />
+                            ) : (
+                                <div
+                                    aria-hidden="true"
+                                    class="grid size-12 shrink-0 place-items-center rounded-full border border-black/10 bg-[#f4f6f3] text-sm font-bold"
+                                    style="font-family:var(--font-display); color:var(--sanctuary);"
+                                >
+                                    {speakerInitials}
+                                </div>
+                            )}
+                            <div>
+                                <span>Speaker</span>
+                                <strong>{message.speaker}</strong>
+                                {message.speakerProfile.role && (
+                                    <span class="mt-0.5 block text-xs" style="color:var(--ink-muted); text-transform:none; letter-spacing:0;">
+                                        {message.speakerProfile.role}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="cs-meta-strip__item">
+                        <span>{message.serviceType}</span>
+                        <strong>{message.date}</strong>
+                    </div>
+                    <div class="cs-meta-strip__item">
+                        <span>Primary scripture</span>
+                        <strong>{message.scripture || "Scripture notes below"}</strong>
+                    </div>
+                    <div>
+                        <button class="cs-btn cs-btn--dark" type="button" data-message-share data-magnetic>
+                            <span>Share message</span>
+                        </button>
+                    </div>
+                </div>
+
+                {message.contributors.length > 0 && (
+                    <section class="cs-surface-card" aria-label="Service contributors" data-animate>
+                        <span class="cs-micro-tag">Service contributors</span>
+                        <ul class="m-0 mt-3 flex list-none flex-wrap gap-3 p-0">
+                            {message.contributors.map((contributor) => (
+                                <li class="rounded-full border border-black/10 bg-[#f4f6f3] px-4 py-2 text-sm" style="color:var(--ink);">
+                                    <strong>{contributor.displayName}</strong>
+                                    <span style="color:var(--ink-muted);"> · {contributor.role}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
+
+                <div class="cs-two-col">
+                    <section class="cs-surface-card" aria-labelledby="transcript-heading" data-animate>
+                        <span class="cs-micro-tag">Full message transcript</span>
+                        <h2 class="cs-section-h2 mt-2 mb-5" style="font-size:clamp(1.9rem,3.4vw,2.85rem);" id="transcript-heading">
+                            {message.title}
+                        </h2>
+                        <blockquote
+                            class="m-0 mb-6 rounded-2xl border-l-4 border-[#e29b2d] bg-[#f4f6f3] px-6 py-5 italic"
+                            style="font-family:var(--font-serif); font-size:clamp(1.3rem,2vw,1.65rem); line-height:1.4; color:var(--ink);"
+                        >
+                            “{message.quote}”
+                        </blockquote>
+
+                        <div data-transcript-copy>
+                            {message.transcriptSegments.map((segment) => (
+                                <div class="border-t border-black/10 py-6">
+                                    <div class="mb-2 flex flex-wrap items-baseline gap-2.5">
+                                        <time class="text-xs font-bold tracking-wider" style="color:var(--sapphire);">
+                                            {segment.timestamp}
+                                        </time>
+                                        {segment.heading && (
+                                            <h3 class="m-0 text-sm font-bold" style="color:var(--ink);">
+                                                {segment.heading}
+                                            </h3>
+                                        )}
+                                    </div>
+                                    <p class="m-0 text-[1.05rem] leading-[1.82]" style="color:var(--ink-muted);">
+                                        {segment.text}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    <aside class="grid gap-5 lg:sticky lg:top-24" data-animate data-delay="90">
+                        {message.keyScriptures.length > 0 && (
+                            <section class="cs-surface-card cs-surface-card--dark" data-spotlight>
+                                <span class="cs-micro-tag cs-micro-tag--amber">Key scriptures</span>
+                                <div class="mt-4 grid gap-4">
+                                    {message.keyScriptures.map((item, index) => (
+                                        <div class:list={["pt-4 border-t border-white/15", { "border-t-0 pt-0": index === 0 }]}>
+                                            <strong class="block text-base text-white" style="font-family:var(--font-display);">{item.reference}</strong>
+                                            <span class="mt-1 block text-sm text-white/75">{item.note}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
+
+                        {message.keyPoints.length > 0 && (
+                            <section class="cs-surface-card" data-spotlight>
+                                <span class="cs-micro-tag">Key takeaways</span>
+                                <ol class="m-0 mt-4 grid list-none gap-4 p-0">
+                                    {message.keyPoints.map((point, index) => (
+                                        <li class="grid grid-cols-[2rem_1fr] gap-3 border-t border-black/10 pt-4 first:border-t-0 first:pt-0 text-[0.95rem] leading-relaxed" style="color:var(--ink-muted);">
+                                            <span class="font-extrabold" style="font-family:var(--font-display); color:#8a5600;">
+                                                {String(index + 1).padStart(2, "0")}
+                                            </span>
+                                            <span>{point}</span>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </section>
+                        )}
+
+                        <button
+                            class="cs-btn cs-btn--dark w-full"
+                            type="button"
+                            data-download-transcript
+                            data-message-title={message.title}
+                            data-magnetic
+                        >
+                            <span>Download transcript (.txt)</span>
+                        </button>
+                    </aside>
+                </div>
+            </div>
+        </section>
+    </article>
+
+    <p class="cs-toast" role="status" aria-live="polite" data-message-toast hidden></p>
+
+    <script>
+        const stage = document.querySelector<HTMLElement>("[data-video-stage]");
+        const play = document.querySelector<HTMLButtonElement>("[data-video-play]");
+
+        play?.addEventListener("click", () => {
+            const youtubeId = stage?.dataset.youtubeId;
+            if (!stage || !youtubeId || stage.querySelector("iframe")) return;
+            const startSeconds = Number(stage.dataset.sermonStart ?? "0");
+            const startParam = Number.isFinite(startSeconds) && startSeconds > 0 ? `&start=${Math.floor(startSeconds)}` : "";
+            const iframe = document.createElement("iframe");
+            iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0${startParam}`;
+            iframe.title = "Message video";
+            iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+            iframe.allowFullscreen = true;
+            iframe.className = "absolute inset-0 z-[5] h-full w-full border-0 bg-black";
+            stage.querySelectorAll<HTMLElement>(":scope > *").forEach((child) => { child.style.display = "none"; });
+            stage.append(iframe);
+            // The play button is now hidden, so keep keyboard focus on the video.
+            iframe.focus();
+        });
+
+        const toast = document.querySelector<HTMLElement>("[data-message-toast]");
+        let toastTimer: number | undefined;
+        const showToast = (text: string) => {
+            if (!toast) return;
+            // Unhide first so screen readers announce the text change.
+            toast.hidden = false;
+            toast.textContent = text;
+            window.clearTimeout(toastTimer);
+            toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2200);
+        };
+
+        document.querySelector<HTMLButtonElement>("[data-message-share]")?.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(window.location.href);
+                showToast("Message link copied");
+            } catch {
+                showToast("Copy the page address from your browser");
+            }
+        });
+
+        document.querySelector<HTMLButtonElement>("[data-download-transcript]")?.addEventListener("click", (event) => {
+            const button = event.currentTarget as HTMLButtonElement;
+            const segments = Array.from(document.querySelectorAll<HTMLElement>("[data-transcript-copy] > div"));
+            const text = segments
+                .map((seg) => {
+                    const ts = seg.querySelector("time")?.textContent?.trim() ?? "";
+                    const heading = seg.querySelector("h3")?.textContent?.trim() ?? "";
+                    const body = seg.querySelector("p")?.textContent?.trim() ?? "";
+                    const header = [ts, heading].filter(Boolean).join(" — ");
+                    return header ? `${header}\n${body}` : body;
+                })
+                .filter(Boolean)
+                .join("\n\n");
+            const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${(button.dataset.messageTitle ?? "message").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-transcript.txt`;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+    </script>
+</Layout>

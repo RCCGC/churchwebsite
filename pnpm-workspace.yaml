@@ -1,13 +1,23 @@
 packages:
   - apps/*
+  - apps/studio/migrations/*
+  - functions/*
   - packages/*
 
 catalog:
-  '@tailwindcss/vite': ^4.3.3
-  '@vercel/analytics': ^2.0.1
-  astro: 7.4.0
-  sharp: ^0.35.5
-  tailwindcss: ^4.3.3
+  "@astrojs/check": ^0.9.12
+  "@sanity/client": ^8.18.0
+  "@sanity/image-url": ^2.2.0
+  "@types/node": ^26.6.12
+  "@tailwindcss/vite": ^4.3.5
+  "@vercel/analytics": ^2.0.1
+  astro: 7.5.3
+  astro-portabletext: ^1.0.1
+  groq: ^7.1.0
+  sharp: ^0.35.6
+  tailwindcss: ^4.3.5
+  typescript: ^6.0.3
+  vite: ^8.4.5
 
 catalogMode: prefer
 
@@ -15,10 +25,14 @@ allowBuilds:
   esbuild: true
   sharp: true
 
-minimumReleaseAgeExclude:
-  - '@astrojs/internal-helpers@0.10.1'
-  - '@astrojs/markdown-satteri@0.3.3'
+overrides:
+  js-yaml@>=3.0.0 <3.15.2: 3.15.2
+  smol-toml@<1.9.0: ^1.9.1
+  minimatch@>=10.0.0 <11.0.8: ^11.0.21
+  svgo>css-select: ^7.0.0
+  svgo>css-what: ^8.1.0
+  domutils@<4.1.0: ^4.1.0
 
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
+audit:
+  ignore:
+    - GHSA-vfj7-8cjw-p6xm

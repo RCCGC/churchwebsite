@@ -1,0 +1,58 @@
+---
+const pillars = [
+    {
+        number: "01",
+        title: "Rooted in the Word",
+        body: "To empower women to lead a Christ-like life and encourage growth in knowledge and application of the Word of faith.",
+    },
+    {
+        number: "02",
+        title: "Excelling in Every Area",
+        body: "To raise women who strive to excel in everything and every area of life.",
+    },
+    {
+        number: "03",
+        title: "Home and Family",
+        body: "To address issues and matters relevant to women as wives and mothers, and families as a whole.",
+    },
+];
+---
+
+<section id="mission" class="we-sanctuary we-frame we-anchor" aria-labelledby="mission-heading">
+    <div class="we-sanctuary__rings" aria-hidden="true"></div>
+    <svg class="we-botanical we-botanical--sanctuary-bloom" aria-hidden="true"><use href="#we-flower" /></svg>
+    <svg class="we-botanical we-botanical--sanctuary-arc" aria-hidden="true"><use href="#we-wreath-arc" /></svg>
+    <svg class="we-botanical we-botanical--sanctuary-lily" aria-hidden="true"><use href="#we-lily" /></svg>
+    <svg class="we-botanical we-botanical--sanctuary-stars we-float-twinkle" aria-hidden="true"><use href="#we-starlight" /></svg>
+    <svg class="we-botanical we-botanical--sanctuary-butter we-float-gentle" aria-hidden="true"><use href="#we-butterfly-mini" /></svg>
+
+    <div class="we-sanctuary__inner">
+        <div class="we-sanctuary__quote" data-animate>
+            <blockquote>
+                “An excellent woman — spiritual, capable, intelligent, and virtuous —
+                <em>her value is more precious than jewels.</em>”
+            </blockquote>
+            <cite>Proverbs 31:10 · Amplified Bible</cite>
+        </div>
+
+        <div class="we-sanctuary__rule" aria-hidden="true"></div>
+
+        <div class="we-sanctuary__mission">
+            <div class="we-sanctuary__mission-head" data-animate>
+                <h2 id="mission-heading" class="we-display-h2 we-display-h2--light">
+                    Our <em>mission.</em>
+                </h2>
+            </div>
+
+            <ol class="we-dark-pillars">
+                {pillars.map((pillar, i) => (
+                    <li class="we-dark-pillar" data-animate data-delay={String(80 + i * 70)} data-spotlight>
+                        <span class="we-dark-pillar__num">{pillar.number}</span>
+                        <h3>{pillar.title}</h3>
+                        <p>{pillar.body}</p>
+                    </li>
+                ))}
+            </ol>
+        </div>
+    </div>
+</section>

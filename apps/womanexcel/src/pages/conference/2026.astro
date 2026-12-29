@@ -1,14 +1,19 @@
 ---
 import Layout from "../../layouts/layout.astro";
 import Hero from "../../components/conference/2026/hero.astro";
-import Speakers from "../../components/conference/2026/speakers.astro";
 import Aboutus from "../../components/conference/2026/aboutus.astro";
-import Mailinglist from "../../components/conference/2026/mailinglist.astro"
+import Mailinglist from "../../components/conference/2026/mailinglist.astro";
+import Gallery from "../../components/conference/gallery.astro";
+import Speakers from "../../components/conference/speakers.astro";
+import { speakers } from "../../components/conference/2026/speakers";
+import { conference2026DayOne, conference2026DayTwo } from "../../data/gallery";
 ---
 
-<Layout title="2026">
+<Layout title="2026: The Word" variant="conference">
     <Hero />
     <Aboutus />
-    <Speakers />
+    <Speakers speakers={speakers} />
+    <Gallery year="2026" heading="Day One · May 9" sectionId="conference-2026-day-one-gallery" items={conference2026DayOne} />
+    <Gallery year="2026" heading="Day Two · May 10" sectionId="conference-2026-day-two-gallery" items={conference2026DayTwo} />
     <Mailinglist />
 </Layout>

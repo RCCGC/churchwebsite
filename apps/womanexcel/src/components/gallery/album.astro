@@ -1,0 +1,48 @@
+---
+import Lightbox from "../lightbox.astro";
+import TilePhoto from "./tile-photo.astro";
+import type { Album } from "../../data/gallery";
+import { extractYouTubeVideoId, getYouTubeWatchUrl } from "../../data/youtube";
+
+const { album } = Astro.props as { album: Album };
+const headingId = `${album.id}-heading`;
+const mosaic = album.items.some((item) => item.type === "photo" && item.shape);
+---
+
+<section id={album.id} class="we-album" aria-labelledby={headingId} data-album data-lightbox-group>
+    <div class="we-shell">
+        <div class="we-section-head we-section-head--row" data-animate>
+            <div>
+                <h2 id={headingId} class="we-display-h2">{album.title} <em>{album.accent}</em></h2>
+                <p class="we-album__summary">{album.summary}</p>
+            </div>
+            <a class="we-line-link" href={album.link.href}>{album.link.label}</a>
+        </div>
+
+        <ul class={mosaic ? "we-mosaic" : "we-album__grid"}>
+            {album.items.map((item) => item.type === "photo" ? (
+                <li class:list={[mosaic && `we-mosaic__item we-mosaic__item--${item.shape ?? "wide"}`]}>
+                    <button
+                        type="button"
+                        class="we-reel-cell"
+                        data-gallery-open
+                        data-gallery-src={item.src}
+                        data-gallery-caption={item.alt}
+                        aria-label={`View larger: ${item.alt}`}
+                    >
+                        <TilePhoto photo={item} />
+                    </button>
+                </li>
+            ) : (
+                <li class:list={[mosaic && "we-mosaic__item we-mosaic__item--wide"]}>
+                    <a class="we-reel-cell" href={getYouTubeWatchUrl(item.youtube)} target="_blank" rel="noopener noreferrer">
+                        <img src={`https://i.ytimg.com/vi/${extractYouTubeVideoId(item.youtube)}/hqdefault.jpg`} alt={item.alt} loading="lazy" decoding="async" />
+                        <span class="we-album__play">Watch video</span>
+                    </a>
+                </li>
+            ))}
+        </ul>
+    </div>
+
+    <Lightbox label={`${album.label} photo viewer`} />
+</section>

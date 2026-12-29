@@ -1,0 +1,272 @@
+---
+import { Image } from "astro:assets";
+import Icon from "./icon.astro";
+import ArrowIcon from "../arrow-icon.astro";
+import { getOrgVisual } from "./org-visuals";
+import { ministries, serviceUnits, type Organization } from "../../data/organizations";
+
+interface Props {
+    organization: Organization;
+}
+
+const { organization } = Astro.props;
+const isMinistry = organization.kind === "ministry";
+const kindLabel = isMinistry ? "Ministry circle" : "Service unit";
+const kindNoun = isMinistry ? "ministry" : "service unit";
+const directoryLabel = isMinistry ? "Ministries" : "Service Units";
+const directoryPath = isMinistry ? "/ministries" : "/service-units";
+const visual = getOrgVisual(organization.slug, organization.name);
+// Ministries go by their own name ("Men of Valour"); service units go by their unit name.
+const familyName = isMinistry ? visual.eyebrow : organization.name;
+
+const siblings = (isMinistry ? ministries : serviceUnits)
+    .filter((item) => item.slug !== organization.slug)
+    .map((item) => ({
+        item,
+        visual: getOrgVisual(item.slug, item.name),
+    }));
+---
+
+<section class={`cs-page-hero cs-page-hero--media cs-page-hero--tone-${visual.tone}`} aria-labelledby="organization-heading">
+    <div class="cs-page-hero__media" aria-hidden="true">
+        <Image
+            src={visual.image}
+            alt=""
+            widths={[768, 1280, 1440]}
+            sizes="100vw"
+            loading="eager"
+            fetchpriority="high"
+            style={`object-position:${visual.position};`}
+        />
+    </div>
+    <div class="cs-page-hero__scrim" aria-hidden="true"></div>
+
+    <div class="cs-shell cs-page-hero__inner">
+        <nav class="cs-breadcrumb" aria-label="Breadcrumb">
+            <a href="/">Home</a>
+            <span aria-hidden="true">›</span>
+            <a href={directoryPath}>{directoryLabel}</a>
+            <span aria-hidden="true">›</span>
+            <span aria-current="page">{organization.name}</span>
+        </nav>
+
+        <div class="cs-two-col items-center pt-4">
+            <div class="grid gap-5">
+                <div class="flex items-center gap-3.5">
+                    <span class="cs-unit-card__badge" aria-hidden="true">
+                        <Icon name={organization.icon} class="size-4" />
+                        <span>{visual.eyebrow}</span>
+                    </span>
+                    <span class="cs-micro-tag cs-micro-tag--light">{kindLabel}</span>
+                </div>
+
+                <h1 class="cs-page-h1" id="organization-heading">
+                    {organization.name}
+                </h1>
+
+                <p class="cs-page-lead">{organization.summary}</p>
+
+                <div class="flex flex-wrap gap-3 pt-2">
+                    <a class="cs-btn cs-btn--amber" href={`mailto:${organization.email}`} data-magnetic>
+                        <span>Contact this {kindNoun}</span>
+                        <span class="cs-btn__arrow"><ArrowIcon /></span>
+                    </a>
+
+                    {organization.websiteUrl && (
+                        <a
+                            class="cs-btn cs-btn--glass"
+                            href={organization.websiteUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            data-magnetic
+                        >
+                            <span>{organization.websiteLabel ?? "Visit website"}</span>
+                            <span class="cs-btn__arrow"><ArrowIcon /></span>
+                        </a>
+                    )}
+                </div>
+            </div>
+
+            <aside class="cs-surface-card cs-surface-card--glass" aria-labelledby="quick-details-heading" data-animate>
+                <h2 class="m-0 text-xl font-extrabold text-white" style="font-family:var(--font-display);" id="quick-details-heading">
+                    At a glance
+                </h2>
+
+                <dl class="mt-6 grid gap-5">
+                    <div class="flex items-start gap-4">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-[#f5be58]" aria-hidden="true">
+                            <Icon name="clock" class="size-5" />
+                        </span>
+                        <div>
+                            <dt class="text-sm font-bold text-white">When we meet</dt>
+                            <dd class="mt-1 ml-0 text-sm text-white/75">{organization.meeting}</dd>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-4">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-[#f5be58]" aria-hidden="true">
+                            <Icon name="location" class="size-5" />
+                        </span>
+                        <div>
+                            <dt class="text-sm font-bold text-white">Where</dt>
+                            <dd class="mt-1 ml-0 text-sm text-white/75">{organization.location}</dd>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-4">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-[#f5be58]" aria-hidden="true">
+                            <Icon name="email" class="size-5" />
+                        </span>
+                        <div class="min-w-0">
+                            <dt class="text-sm font-bold text-white">Email</dt>
+                            <dd class="mt-1 ml-0 break-words text-sm text-white/75">{organization.email}</dd>
+                        </div>
+                    </div>
+                </dl>
+            </aside>
+        </div>
+    </div>
+</section>
+
+<section class="cs-page-band cs-page-band--white" aria-labelledby="about-organization-heading">
+    <div class="cs-shell cs-two-col items-center">
+        <div data-animate>
+            <span class="cs-micro-tag">About this {kindNoun}</span>
+            <h2 class="cs-section-h2 mt-2" id="about-organization-heading">
+                Life in <em>{familyName}.</em>
+            </h2>
+
+            <div class="mt-6 grid gap-5 text-[1.06rem] leading-[1.75]" style="color:var(--ink-muted);">
+                {organization.description.map((paragraph) => <p class="m-0">{paragraph}</p>)}
+            </div>
+
+            <div class="mt-7 flex flex-wrap gap-3">
+                <a class="cs-btn cs-btn--dark" href={organization.joinUrl ?? "/contact"} data-magnetic>
+                    <span>{organization.joinUrl ? "Request to join" : "Join or ask a question"}</span>
+                </a>
+                <a class="cs-btn button--outline" href="/new-to-church" data-magnetic>
+                    <span>Plan your Sunday visit</span>
+                </a>
+            </div>
+        </div>
+
+        <figure class="cs-detail-photo" data-animate data-delay="80">
+            <Image
+                src={visual.detailImage ?? visual.image}
+                alt={visual.detailAlt ?? visual.alt}
+                widths={[540, 900, 1280]}
+                sizes="(min-width: 1024px) 46vw, 100vw"
+                style={`object-position:${visual.detailPosition ?? visual.position};`}
+            />
+            <figcaption>
+                <span>{visual.eyebrow}</span>
+                <strong>{organization.name}</strong>
+                <p>{organization.summary}</p>
+            </figcaption>
+        </figure>
+    </div>
+</section>
+
+{(organization.pictures.length > 0 || (visual.gallery && visual.gallery.length > 0)) && (
+    <section class="cs-page-band" aria-labelledby="organization-pictures-heading">
+        <div class="cs-shell">
+            <div class="flex flex-wrap items-end justify-between gap-4" data-animate>
+                <div>
+                    <span class="cs-micro-tag">Gallery</span>
+                    <h2 class="cs-section-h2 mt-1" id="organization-pictures-heading">
+                        Moments <em>together.</em>
+                    </h2>
+                </div>
+                <p class="m-0 max-w-md text-[0.98rem]" style="color:var(--ink-muted);">
+                    A look at life in {familyName}.
+                </p>
+            </div>
+
+            <ul class={`${(visual.gallery?.length ?? organization.pictures.length) === 2 ? "cs-two-col" : "cs-three-col"} mt-8 m-0 list-none p-0`}>
+                {visual.gallery?.map((item) => (
+                    <li class:list={{ "col-span-full": item.wide }} data-animate>
+                        <figure class="m-0 overflow-hidden rounded-3xl border border-black/10 bg-white">
+                            <Image
+                                class:list={[item.wide ? "aspect-21/9" : "aspect-4/3", "w-full object-cover"]}
+                                src={item.image}
+                                alt={item.alt}
+                                widths={item.wide ? [480, 900, 1440, 2048] : [480, 900]}
+                                sizes={item.wide ? "100vw" : "(min-width: 1024px) 32vw, 100vw"}
+                                style={`object-position:${item.position ?? "50% 30%"};`}
+                            />
+                            <figcaption class="px-5 py-4 text-sm" style="color:var(--ink-muted);">
+                                {item.caption}
+                            </figcaption>
+                        </figure>
+                    </li>
+                ))}
+                {organization.pictures.map((picture) => (
+                    <li data-animate>
+                        <figure class="m-0 overflow-hidden rounded-3xl border border-black/10 bg-white">
+                            <img
+                                class="aspect-4/3 w-full object-cover"
+                                src={picture.src}
+                                alt={picture.alt}
+                                loading="lazy"
+                                decoding="async"
+                            />
+                            {picture.caption && (
+                                <figcaption class="px-5 py-4 text-sm" style="color:var(--ink-muted);">
+                                    {picture.caption}
+                                </figcaption>
+                            )}
+                        </figure>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    </section>
+)}
+
+<section class="cs-page-band" aria-labelledby="more-orgs-heading">
+    <div class="cs-shell">
+        <div class="mb-7 flex flex-wrap items-end justify-between gap-4" data-animate>
+            <div>
+                <span class="cs-micro-tag">Keep exploring</span>
+                <h2 class="cs-section-h2 mt-1" id="more-orgs-heading">
+                    More {isMinistry ? <em>ministries.</em> : <em>service units.</em>}
+                </h2>
+            </div>
+            <a class="cs-inline-arrow" href={directoryPath}>
+                <span>View all {directoryLabel.toLowerCase()}</span>
+            </a>
+        </div>
+
+        <div class="cs-more-orgs">
+            {siblings.map(({ item, visual: sibVisual }, index) => (
+                <a
+                    class={`cs-unit-card cs-unit-card--compact cs-unit-card--${sibVisual.tone}`}
+                    href={`${directoryPath}/${item.slug}`}
+                    data-animate
+                    data-delay={(index % 3) * 50}
+                    data-spotlight
+                >
+                    <Image
+                        class="cs-unit-card__bg"
+                        src={sibVisual.image}
+                        alt={sibVisual.alt}
+                        widths={[420, 760]}
+                        sizes="(min-width: 1024px) 30vw, 100vw"
+                        style={`object-position:${sibVisual.position};`}
+                    />
+                    <div class="cs-unit-card__wash" aria-hidden="true"></div>
+                    <div class="cs-unit-card__top">
+                        <span class="cs-unit-card__badge">
+                            <Icon name={item.icon} class="size-4" />
+                            <span>{sibVisual.eyebrow}</span>
+                        </span>
+                    </div>
+                    <div class="cs-unit-card__body">
+                        <h3>{item.name}</h3>
+                        <p>{item.summary}</p>
+                    </div>
+                </a>
+            ))}
+        </div>
+    </div>
+</section>

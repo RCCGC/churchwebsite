@@ -1,0 +1,1531 @@
+---
+import Layout from "../layouts/layout.astro";
+import ArrowIcon from "../components/arrow-icon.astro";
+import {
+    annualProgram2027,
+    annualProgram2027Notes,
+    calendarToday,
+    churchEvents,
+    eventDate,
+    formatEventDate,
+    formatEventTime,
+    publishedMonthCount,
+    type ChurchEvent,
+} from "../data/events";
+import { icsDataAttributes, isChurchVenue, isTimeUnconfirmed } from "../lib/ics";
+
+const monthFormatter = new Intl.DateTimeFormat("en-CA", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+});
+
+const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const firstPublishedMonth = new Date(Date.UTC(
+    eventDate(calendarToday).getUTCFullYear(),
+    eventDate(calendarToday).getUTCMonth(),
+    1,
+));
+
+const dateKey = (date: Date) => [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0"),
+].join("-");
+
+const addMonths = (date: Date, amount: number) =>
+    new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, 1));
+
+const eventTimeRange = (event: ChurchEvent) =>
+    event.timeLabel ?? `${formatEventTime(event.startTime)}–${formatEventTime(event.endTime)}`;
+
+// Unconfirmed and multi-day events only have placeholder clock times, so expose the date alone.
+const eventDateTime = (event: ChurchEvent) =>
+    isTimeUnconfirmed(event) || event.endDate ? event.date : `${event.date}T${event.startTime}:00-06:00`;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_REPEATED_DAYS = 10;
+
+// Multi-day events fill every day they cover. Month-long seasons stay on their first
+// day so they do not crowd out the rest of the calendar.
+const lastCalendarDay = (event: ChurchEvent) => {
+    if (!event.endDate) return event.date;
+    const days = (eventDate(event.endDate).getTime() - eventDate(event.date).getTime()) / DAY_MS + 1;
+    return days <= MAX_REPEATED_DAYS ? event.endDate : event.date;
+};
+
+const calendarMonths = Array.from({ length: publishedMonthCount }, (_, index) => {
+    const firstDay = addMonths(firstPublishedMonth, index);
+    const monthKey = dateKey(firstDay).slice(0, 7);
+    const leadingDays = firstDay.getUTCDay();
+    const cells = Array.from({ length: 42 }, (__, cellIndex) => {
+        const date = new Date(firstDay);
+        date.setUTCDate(cellIndex - leadingDays + 1);
+        const key = dateKey(date);
+        const inMonth = date.getUTCMonth() === firstDay.getUTCMonth();
+
+        return {
+            date: key,
+            day: date.getUTCDate(),
+            inMonth,
+            isToday: inMonth && key === calendarToday,
+            events: inMonth
+                ? churchEvents.filter((event) => event.date <= key && lastCalendarDay(event) >= key)
+                : [],
+        };
+    });
+
+    return {
+        index,
+        key: monthKey,
+        label: monthFormatter.format(firstDay),
+        cells,
+        // Includes events that started last month and run into this one.
+        events: churchEvents.filter((event) =>
+            event.date.slice(0, 7) <= monthKey && lastCalendarDay(event).slice(0, 7) >= monthKey),
+    };
+});
+
+const eventMonths = calendarMonths.filter((month) => month.events.length > 0);
+const categories = [...new Set(churchEvents.map((event) => event.category))];
+
+const publishedMonthKeys = new Set(calendarMonths.map((month) => month.key));
+
+// Past events drop out of the calendar, so only link to ones still published. A series
+// such as the February Family Life Sundays falls forward to its next published date.
+const publishedProgramEventId = (monthKey: string, eventId?: string) => {
+    if (!eventId) return undefined;
+    if (churchEvents.some((event) => event.id === eventId)) return eventId;
+    const slug = eventId.slice("YYYY-MM-DD".length);
+    return churchEvents.find((event) => event.id.startsWith(monthKey) && event.id.endsWith(slug))?.id;
+};
+
+const annualProgram = annualProgram2027.map((month) => ({
+    ...month,
+    items: month.items.map((item) => ({
+        ...item,
+        eventId: publishedProgramEventId(month.monthKey, item.eventId),
+    })),
+}));
+---
+
+<Layout
+    title="Church Calendar | RCCG Cornerstone Assembly"
+    description="See upcoming services and gatherings at RCCG Cornerstone Assembly in Saskatoon."
+>
+    <section class="cs-page-hero" aria-labelledby="events-page-heading">
+        <div class="cs-shell cs-page-hero__inner">
+            <nav class="cs-breadcrumb" aria-label="Breadcrumb">
+                <a href="/">Home</a>
+                <span aria-hidden="true">›</span>
+                <span aria-current="page">Events</span>
+            </nav>
+
+            <div class="cs-page-hero__split">
+                <div>
+                    <h1 id="events-page-heading" class="cs-page-h1">
+                        Come be part of <em>what’s next.</em>
+                    </h1>
+                </div>
+                <p class="cs-page-lead">
+                    Explore Sunday services, mid-week Bible study, Power Night, and upcoming church gatherings across Saskatoon.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <section class="event-calendar" data-event-calendar data-initial-month={calendarMonths[0].key}>
+        <div class="cs-shell">
+        <aside class="calendar-sync-callout" aria-labelledby="calendar-sync-heading" data-calendar-sync>
+            <div class="calendar-sync-callout__copy">
+                <span class="cs-micro-tag cs-micro-tag--amber">Never miss a gathering</span>
+                <h2 id="calendar-sync-heading">Add all church events to your calendar</h2>
+                <p>
+                    Sync all {churchEvents.length} published gatherings — Sunday Worship, Wednesday Bible Study, Power Night, and our full 2027 schedule — straight to Apple Calendar, Google Calendar, or Outlook.
+                </p>
+            </div>
+            <div class="calendar-sync-callout__actions">
+                <a
+                    class="cs-btn cs-btn--amber"
+                    href="/cornerstone-calendar.ics"
+                    download="cornerstone-assembly-events.ics"
+                    data-calendar-feed
+                    data-magnetic
+                >
+                    <span>Download all events (.ics)</span>
+                </a>
+                <a
+                    class="cs-btn cs-btn--glass"
+                    href="https://calendar.google.com/calendar/r"
+                    target="_blank"
+                    rel="noreferrer"
+                    data-google-cal-subscribe
+                    data-magnetic
+                >
+                    <span>Add to Google Calendar</span>
+                    <span class="cs-btn__arrow"><ArrowIcon /></span>
+                </a>
+                <a
+                    class="cs-btn cs-btn--glass"
+                    href="/cornerstone-calendar.ics"
+                    data-webcal-subscribe
+                    data-magnetic
+                >
+                    <span>Subscribe (Apple / Outlook)</span>
+                    <span class="cs-btn__arrow"><ArrowIcon /></span>
+                </a>
+                <button
+                    type="button"
+                    class="calendar-sync-callout__copy-btn"
+                    data-copy-cal-url
+                    hidden
+                >
+                    Copy calendar feed link
+                </button>
+            </div>
+            <p class="calendar-sync-callout__status" role="status" aria-live="polite" data-copy-cal-status></p>
+        </aside>
+
+        <header class="event-calendar__heading">
+            <div>
+                <span class="cs-micro-tag">Church calendar</span>
+                <h2>Browse gatherings</h2>
+            </div>
+
+            <label class="event-calendar__search">
+                <span class="sr-only">Search events</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <path d="m20 20-4-4"></path>
+                </svg>
+                <input type="search" placeholder="Search events" data-event-search-input />
+            </label>
+        </header>
+
+        <div class="event-command" aria-label="Calendar controls">
+            <div class="event-view-switch" aria-label="Choose a calendar view">
+                <button
+                    type="button"
+                    aria-pressed="true"
+                    aria-controls="calendar-month-view"
+                    data-view-button="month"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="17" rx="1"></rect>
+                        <path d="M8 2v4M16 2v4M3 9h18M8 13h2M14 13h2M8 17h2M14 17h2"></path>
+                    </svg>
+                    Month
+                </button>
+                <button
+                    type="button"
+                    aria-pressed="false"
+                    aria-controls="calendar-list-view"
+                    data-view-button="list"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M9 6h12M9 12h12M9 18h12"></path>
+                        <circle cx="4" cy="6" r="1"></circle>
+                        <circle cx="4" cy="12" r="1"></circle>
+                        <circle cx="4" cy="18" r="1"></circle>
+                    </svg>
+                    List
+                </button>
+            </div>
+
+            <div class="event-command__tools">
+                <button
+                    class="event-command__arrow"
+                    type="button"
+                    aria-label="Previous month"
+                    data-previous-month
+                    disabled
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+                </button>
+
+                <p class="event-command__month" data-current-month>{calendarMonths[0].label}</p>
+
+                <button
+                    class="event-command__arrow"
+                    type="button"
+                    aria-label={`Show ${calendarMonths[1].label}`}
+                    data-next-month
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+                </button>
+
+                <label class="event-command__category">
+                    <span class="sr-only">Filter by category</span>
+                    <select data-event-category-select>
+                        <option value="">All categories</option>
+                        {categories.map((category) => <option value={category}>{category}</option>)}
+                    </select>
+                </label>
+            </div>
+        </div>
+
+        <p class="sr-only" aria-live="polite" data-calendar-status></p>
+
+        <div id="calendar-month-view" data-view-panel="month">
+            {calendarMonths.map((month) => (
+                <section
+                    class="calendar-month-panel"
+                    aria-labelledby={`month-${month.key}`}
+                    data-month-panel={month.key}
+                    hidden={month.index !== 0}
+                >
+                    <div class="calendar-table-scroll" tabindex="0" aria-label={`${month.label} calendar; scroll horizontally if needed`}>
+                        <table class="calendar-table">
+                            <caption class="sr-only" id={`month-${month.key}`}>{month.label}</caption>
+                            <thead>
+                                <tr>
+                                    {weekdayNames.map((weekday) => (
+                                        <th scope="col">
+                                            <span class="calendar-table__weekday-full">{weekday}</span>
+                                            <span class="calendar-table__weekday-short" aria-hidden="true">{weekday.slice(0, 3)}</span>
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {Array.from({ length: 6 }, (_, weekIndex) => (
+                                    <tr>
+                                        {month.cells.slice(weekIndex * 7, weekIndex * 7 + 7).map((cell) => (
+                                            <td
+                                                class:list={{
+                                                    "calendar-day": true,
+                                                    "calendar-day--outside": !cell.inMonth,
+                                                    "calendar-day--today": cell.isToday,
+                                                }}
+                                                data-calendar-day={cell.inMonth ? cell.date : undefined}
+                                            >
+                                                {cell.events.length > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`${formatEventDate(cell.date, { weekday: "long", month: "long", day: "numeric" })}, ${cell.events.length} ${cell.events.length === 1 ? "event" : "events"}`}
+                                                        aria-current={cell.isToday ? "date" : undefined}
+                                                        aria-pressed="false"
+                                                        data-calendar-date={cell.date}
+                                                        data-date-label={formatEventDate(cell.date, { weekday: "long", month: "long", day: "numeric" })}
+                                                        data-event-ids={cell.events.map((event) => event.id).join(" ")}
+                                                    >
+                                                        <span class="calendar-day__number">{cell.day}</span>
+                                                        <span class="calendar-day__events">
+                                                            {cell.events.map((event) => (
+                                                                <span
+                                                                    class:list={[
+                                                                        "calendar-day__event",
+                                                                        `calendar-day__event--${event.category.toLowerCase()}`,
+                                                                    ]}
+                                                                    data-event-filter-item
+                                                                    data-event-id={event.id}
+                                                                    data-event-category={event.category}
+                                                                    data-event-search={`${event.title} ${event.location} ${event.description}`.toLowerCase()}
+                                                                >
+                                                                    {event.title}
+                                                                </span>
+                                                            ))}
+                                                        </span>
+                                                    </button>
+                                                ) : (
+                                                    <span
+                                                        class="calendar-day__number"
+                                                        aria-label={cell.inMonth ? formatEventDate(cell.date, { month: "long", day: "numeric" }) : undefined}
+                                                        aria-hidden={!cell.inMonth ? "true" : undefined}
+                                                        aria-current={cell.isToday ? "date" : undefined}
+                                                    >{cell.day}</span>
+                                                )}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <aside class="selected-event" aria-label={`Selected event for ${month.label}`} data-selected-region>
+                        {month.events.length > 0 ? month.events.map((event, eventIndex) => (
+                            <article
+                                id={event.date.startsWith(month.key) ? event.id : undefined}
+                                data-event-detail={event.id}
+                                data-event-category={event.category}
+                                data-event-search={`${event.title} ${event.location} ${event.description}`.toLowerCase()}
+                                hidden={eventIndex !== 0}
+                            >
+                                <p class="selected-event__date">
+                                    {event.dateRangeLabel ?? formatEventDate(event.date, { weekday: "long", month: "long", day: "numeric" })}
+                                </p>
+                                <h2>{event.title}</h2>
+                                <p class="selected-event__description">{event.description}</p>
+                                <dl>
+                                    <div>
+                                        <dt>Time</dt>
+                                        <dd>
+                                            <time datetime={eventDateTime(event)}>
+                                                {eventTimeRange(event)}
+                                            </time>
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt>Location</dt>
+                                        <dd>{event.location}</dd>
+                                    </div>
+                                </dl>
+                                <div class="selected-event__actions">
+                                    {isChurchVenue(event.location) && (
+                                        <a href="https://www.google.com/maps/search/?api=1&query=70-3904+Millar+Avenue+Saskatoon+SK+S7P+0B1" target="_blank" rel="noreferrer">
+                                            Get directions
+                                            <ArrowIcon />
+                                        </a>
+                                    )}
+                                    <button
+                                        type="button"
+                                        class="selected-event__ics"
+                                        {...icsDataAttributes(event)}
+                                    >
+                                        + Calendar (.ics)
+                                    </button>
+                                </div>
+                            </article>
+                        )) : (
+                            <div class="selected-event__empty">
+                                <p class="selected-event__date">{month.label}</p>
+                                <h2>No gatherings scheduled</h2>
+                                <p>Choose another month or switch to the upcoming list.</p>
+                            </div>
+                        )}
+                        {month.events.length > 0 && (
+                            <div class="selected-event__empty" data-selected-filter-empty hidden>
+                                <p class="selected-event__date">{month.label}</p>
+                                <h2>No matching gatherings</h2>
+                                <p>Try a different search or choose another category.</p>
+                            </div>
+                        )}
+                    </aside>
+                </section>
+            ))}
+        </div>
+
+        <div id="calendar-list-view" class="event-list-view" data-view-panel="list" hidden>
+            <div class="event-list-heading" aria-hidden="true">
+                <span>Date</span>
+                <span>Event</span>
+                <span>Time</span>
+                <span>Location</span>
+                <span></span>
+            </div>
+
+            {eventMonths.map((month) => (
+                <section class="event-list-month" data-list-month={month.key} hidden={month.key !== calendarMonths[0].key}>
+                    <h2 class="sr-only">{month.label}</h2>
+                    <ul>
+                        {month.events.map((event) => (
+                            <li
+                                data-event-filter-item
+                                data-event-id={event.id}
+                                data-event-category={event.category}
+                                data-event-search={`${event.title} ${event.location} ${event.description}`.toLowerCase()}
+                            >
+                                <article class="event-list-row">
+                                    <p class="event-list-row__date">
+                                        <time datetime={event.date}>
+                                            <span>{formatEventDate(event.date, { weekday: "short" })}</span>
+                                            {formatEventDate(event.date, { month: "short", day: "2-digit" })}
+                                        </time>
+                                    </p>
+                                    <div class="event-list-row__event">
+                                        <h3>{event.title}</h3>
+                                        <p>{event.description}</p>
+                                    </div>
+                                    <p class="event-list-row__meta">
+                                        <span class="event-list-row__mobile-label">Time</span>
+                                        <time datetime={eventDateTime(event)}>
+                                            {eventTimeRange(event)}
+                                        </time>
+                                    </p>
+                                    <p class="event-list-row__meta">
+                                        <span class="event-list-row__mobile-label">Location</span>
+                                        {event.location}
+                                    </p>
+                                    <a href={`/events?view=month&month=${month.key}&event=${event.id}#${event.id}`}>
+                                        View
+                                        <span aria-hidden="true">→</span>
+                                    </a>
+                                </article>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ))}
+
+            <div class="event-empty-state" data-filter-empty hidden>
+                <h2>No matching events</h2>
+                <p>Try a different search or choose another category.</p>
+            </div>
+        </div>
+        </div>
+    </section>
+
+    <section class="cs-page-band cs-page-band--white" id="program-2027" aria-labelledby="program-2027-heading">
+        <div class="cs-shell">
+            <div class="mb-8 flex flex-wrap items-end justify-between gap-4" data-animate>
+                <div>
+                    <span class="cs-micro-tag">Annual overview</span>
+                    <h2 class="cs-section-h2 mt-1" id="program-2027-heading">
+                        2027 Programs &amp; <em>Events.</em>
+                    </h2>
+                </div>
+                <p class="m-0 max-w-md text-[0.95rem]" style="color:var(--ink-muted);">
+                    Every special gathering, conference, retreat, and celebration scheduled across Cornerstone Assembly in 2027. Click any dated event to jump straight to it on the calendar.
+                </p>
+            </div>
+
+            <div class="cs-three-col">
+                {annualProgram.map((month, idx) => (
+                    <article class="cs-surface-card grid content-start gap-3.5" data-animate data-delay={(idx % 3) * 50} data-spotlight>
+                        <div class="flex items-center justify-between gap-2 border-b border-black/10 pb-3">
+                            <h3 class="m-0 text-lg font-extrabold" style="font-family:var(--font-display); color:var(--ink);">
+                                {month.label}
+                            </h3>
+                            {publishedMonthKeys.has(month.monthKey) && (
+                                <a
+                                    class="text-xs font-bold no-underline hover:underline"
+                                    style="color:var(--sapphire);"
+                                    href={`/events?month=${month.monthKey}`}
+                                >
+                                    Open month →
+                                </a>
+                            )}
+                        </div>
+
+                        {month.theme && (
+                            <p class="m-0 rounded-xl px-3 py-2 text-xs font-semibold leading-relaxed" style="background:rgb(245 190 88 / 18%); color:var(--sanctuary);">
+                                {month.theme}
+                            </p>
+                        )}
+
+                        <ul class="m-0 grid list-none gap-2.5 p-0">
+                            {month.items.map((item) => (
+                                <li class="flex items-baseline justify-between gap-3 text-sm">
+                                    {item.eventId ? (
+                                        <a
+                                            class="font-bold no-underline hover:underline"
+                                            style="color:var(--ink);"
+                                            href={`/events?month=${month.monthKey}&event=${item.eventId}#${item.eventId}`}
+                                        >
+                                            {item.title}
+                                        </a>
+                                    ) : (
+                                        <span class="font-bold" style="color:var(--ink);">{item.title}</span>
+                                    )}
+                                    <span class="shrink-0 text-xs font-semibold" style="color:var(--ink-muted);">
+                                        {item.when}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </article>
+                ))}
+            </div>
+
+            <div class="cs-surface-card cs-surface-card--dark mt-8" data-animate data-spotlight>
+                <span class="cs-micro-tag cs-micro-tag--amber">Additional 2027 highlights &amp; notes</span>
+                <ul class="mt-3 mb-0 grid gap-2 pl-5 text-sm leading-relaxed text-white/85">
+                    {annualProgram2027Notes.map((note) => <li>{note}</li>)}
+                </ul>
+            </div>
+        </div>
+    </section>
+</Layout>
+
+<style>
+    .event-calendar {
+        min-height: 70vh;
+        padding: clamp(2.75rem, 5vw, 4.5rem) 0 clamp(4rem, 7vw, 6rem);
+        background: var(--stone, #f4f6f3);
+        color: var(--ink, #0f1f1a);
+    }
+
+    .calendar-sync-callout {
+        position: relative;
+        display: grid;
+        gap: 1.35rem;
+        margin-bottom: clamp(2rem, 4vw, 3rem);
+        padding: clamp(1.4rem, 3vw, 2.1rem);
+        border-radius: var(--radius-card, 1.5rem);
+        border: 1px solid var(--border-dark, rgb(255 255 255 / 12%));
+        background: linear-gradient(145deg, var(--sanctuary-elevated, #122a24) 0%, var(--sanctuary, #0a1714) 100%);
+        color: var(--white, #ffffff);
+        box-shadow: 0 20px 44px rgb(10 23 20 / 14%);
+    }
+
+    .calendar-sync-callout__copy {
+        display: grid;
+        gap: 0.45rem;
+        max-width: 44rem;
+    }
+
+    .calendar-sync-callout__copy h2 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(1.45rem, 2.5vw, 2rem);
+        font-weight: 800;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        color: var(--white, #ffffff);
+    }
+
+    .calendar-sync-callout__copy p {
+        margin: 0;
+        color: rgb(255 255 255 / 80%);
+        font-size: 0.95rem;
+        line-height: 1.6;
+    }
+
+    .calendar-sync-callout__actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .calendar-sync-callout__copy-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.5rem 0.25rem;
+        border: 0;
+        border-bottom: 1.5px solid rgb(245 190 88 / 45%);
+        background: transparent;
+        color: var(--amber-glow, #f5be58);
+        font-size: 0.88rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: color 180ms ease, border-color 180ms ease;
+    }
+
+    .calendar-sync-callout__copy-btn:hover {
+        color: var(--white, #ffffff);
+        border-bottom-color: var(--white, #ffffff);
+    }
+
+    .calendar-sync-callout__status {
+        margin: -0.5rem 0 0;
+        min-height: 1.2rem;
+        color: var(--amber-glow, #f5be58);
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .calendar-sync-callout__status:empty {
+        display: none;
+    }
+
+    @media (max-width: 40rem) {
+        .calendar-sync-callout__actions {
+            display: grid;
+            grid-template-columns: 1fr;
+        }
+
+        .calendar-sync-callout__actions .cs-btn {
+            width: 100%;
+        }
+
+        .calendar-sync-callout__copy-btn {
+            justify-self: start;
+        }
+    }
+
+    .event-calendar__heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 1.5rem;
+        align-items: end;
+    }
+
+    .event-calendar__heading h2 {
+        margin: 0.3rem 0 0;
+        color: var(--ink, #0f1f1a);
+        font-family: var(--font-display);
+        font-size: clamp(1.85rem, 3.2vw, 2.5rem);
+        font-weight: 800;
+        line-height: 1.04;
+        letter-spacing: -0.035em;
+    }
+
+    .selected-event__date {
+        margin: 0;
+        color: var(--amber-glow, #f5be58);
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+
+    .event-calendar__search {
+        display: flex;
+        align-items: center;
+        min-width: min(19rem, 100%);
+        border: 1.5px solid rgb(15 31 26 / 14%);
+        border-radius: 999px;
+        background: var(--white, #ffffff);
+        transition: border-color 180ms ease, box-shadow 180ms ease;
+    }
+
+    .event-calendar__search:focus-within {
+        border-color: var(--sanctuary, #0a1714);
+        box-shadow: 0 0 0 3px rgb(10 23 20 / 10%);
+    }
+
+    .event-calendar__search svg {
+        width: 1.15rem;
+        margin-left: 1rem;
+        fill: none;
+        stroke: var(--ink-muted, #4a5c55);
+        stroke-width: 1.8;
+    }
+
+    .event-calendar__search input {
+        width: 100%;
+        min-height: 2.75rem;
+        border: 0;
+        background: transparent;
+        padding: 0.65rem 1rem 0.65rem 0.65rem;
+        color: var(--ink, #0f1f1a);
+        font-size: 0.88rem;
+        outline: 0;
+    }
+
+    .event-command {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        align-items: center;
+        margin-top: 1.5rem;
+        padding: 0.6rem 0.7rem;
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-radius: 1.15rem;
+        background: var(--white, #ffffff);
+        box-shadow: 0 12px 30px rgb(10 23 20 / 6%);
+    }
+
+    .event-view-switch,
+    .event-command__tools {
+        display: flex;
+        align-items: center;
+    }
+
+    .event-view-switch {
+        gap: 0.2rem;
+        padding: 0.25rem;
+        border-radius: 999px;
+        background: var(--stone, #f4f6f3);
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+    }
+
+    .event-command__tools {
+        gap: 0.5rem;
+    }
+
+    .event-view-switch button {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        min-height: 2.4rem;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        padding: 0.5rem 1rem;
+        color: var(--ink-muted, #4a5c55);
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    .event-view-switch button[aria-pressed="true"] {
+        background: var(--sanctuary, #0a1714);
+        color: var(--white, #ffffff);
+    }
+
+    .event-view-switch svg,
+    .event-command__arrow svg {
+        width: 1.1rem;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .event-command__arrow {
+        min-width: 2.65rem;
+        min-height: 2.65rem;
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-radius: 999px;
+        background: var(--white, #ffffff);
+        padding: 0.65rem;
+        color: var(--sanctuary, #0a1714);
+        cursor: pointer;
+        transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    .event-command__arrow:hover:not(:disabled) {
+        background: var(--sanctuary, #0a1714);
+        color: var(--white, #ffffff);
+    }
+
+    .event-command__arrow:disabled {
+        color: rgb(15 31 26 / 26%);
+        cursor: default;
+    }
+
+    .event-command__month {
+        display: grid;
+        min-width: 10.5rem;
+        margin: 0;
+        place-items: center;
+        min-height: 2.65rem;
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-radius: 999px;
+        background: var(--stone, #f4f6f3);
+        padding: 0.55rem 1.1rem;
+        color: var(--ink, #0f1f1a);
+        font-family: var(--font-display);
+        font-weight: 800;
+    }
+
+    .event-command__category {
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-radius: 999px;
+        background: var(--white, #ffffff);
+    }
+
+    .event-command__category select {
+        min-height: 2.6rem;
+        border: 0;
+        border-radius: inherit;
+        background: transparent;
+        padding: 0.55rem 2rem 0.55rem 1rem;
+        color: var(--ink, #0f1f1a);
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .calendar-month-panel {
+        display: grid;
+        grid-template-columns: minmax(38.75rem, 1fr) 21.5rem;
+        gap: 1.15rem;
+        margin-top: 1.15rem;
+    }
+
+    .calendar-month-panel[hidden],
+    [data-view-panel][hidden] {
+        display: none;
+    }
+
+    .calendar-table-scroll {
+        overflow-x: auto;
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-radius: var(--radius-card, 1.5rem);
+        background: var(--white, #ffffff);
+        box-shadow: 0 14px 36px rgb(10 23 20 / 6%);
+    }
+
+    .calendar-table-scroll:focus-visible {
+        outline: 2px solid var(--sapphire, #16376b);
+        outline-offset: 3px;
+    }
+
+    .calendar-table {
+        width: 100%;
+        min-width: 43rem;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+
+    .calendar-table th {
+        border-right: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        border-bottom: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        padding: 0.85rem 0.7rem;
+        color: var(--ink-muted, #4a5c55);
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-align: right;
+    }
+
+    .calendar-table th:last-child,
+    .calendar-day:last-child {
+        border-right: 0;
+    }
+
+    .calendar-table__weekday-short {
+        display: none;
+    }
+
+    .calendar-day {
+        height: 5.6rem;
+        border-right: 1px solid rgb(15 31 26 / 8%);
+        border-bottom: 1px solid rgb(15 31 26 / 8%);
+        padding: 0;
+        vertical-align: top;
+    }
+
+    .calendar-day > button {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: var(--white, #ffffff);
+        padding: 0.55rem;
+        color: var(--ink, #0f1f1a);
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 160ms ease;
+    }
+
+    .calendar-day > button:hover,
+    .calendar-day > button:focus-visible,
+    .calendar-day > button[aria-pressed="true"] {
+        background: #eef4f1;
+    }
+
+    .calendar-day > button:focus-visible {
+        position: relative;
+        z-index: 1;
+        outline: 2px solid var(--sanctuary, #0a1714);
+        outline-offset: -2px;
+    }
+
+    .calendar-day > button:disabled {
+        background: var(--white, #ffffff);
+        color: rgb(15 31 26 / 30%);
+        cursor: default;
+    }
+
+    .calendar-day__number {
+        display: block;
+        padding: 0.55rem;
+        color: var(--ink, #0f1f1a);
+        font-size: 0.82rem;
+        font-weight: 700;
+        text-align: right;
+    }
+
+    button .calendar-day__number {
+        padding: 0;
+    }
+
+    .calendar-day--outside {
+        background: #fafbf9;
+    }
+
+    .calendar-day--outside .calendar-day__number {
+        color: rgb(15 31 26 / 26%);
+    }
+
+    .calendar-day--today {
+        box-shadow: inset 0 0 0 2px var(--sanctuary, #0a1714);
+    }
+
+    .calendar-day__event {
+        display: block;
+        overflow: hidden;
+        margin-top: 0.3rem;
+        border-radius: 0.35rem;
+        background: var(--sapphire, #16376b);
+        padding: 0.3rem 0.45rem;
+        color: var(--white, #ffffff);
+        font-size: 0.68rem;
+        font-weight: 700;
+        line-height: 1.2;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .calendar-day__event--worship {
+        background: var(--sanctuary, #0a1714);
+        color: var(--amber-glow, #f5be58);
+    }
+
+    .calendar-day__event--community {
+        background: #1d5747;
+    }
+
+    .selected-event {
+        min-height: 100%;
+        overflow: hidden;
+        border: 1px solid var(--border-dark, rgb(255 255 255 / 13%));
+        border-radius: var(--radius-card, 1.5rem);
+        background: linear-gradient(155deg, var(--sanctuary-elevated, #17312a) 0%, var(--sanctuary, #0a1714) 100%);
+        padding: 1.75rem;
+        color: var(--white, #ffffff);
+        box-shadow: 0 22px 48px rgb(10 23 20 / 16%);
+    }
+
+    .selected-event article,
+    .selected-event__empty {
+        width: 100%;
+    }
+
+    /* Clear the fixed header when a deep link scrolls here */
+    [data-event-detail],
+    .event-list-month li {
+        scroll-margin-block: 6rem;
+    }
+
+    .selected-event article:not([hidden]) ~ article:not([hidden]) {
+        margin-top: 1.75rem;
+        padding-top: 1.75rem;
+        border-top: 1px solid var(--border-dark, rgb(255 255 255 / 13%));
+    }
+
+    .selected-event h2 {
+        margin: 0.55rem 0 0.65rem;
+        color: var(--white, #ffffff);
+        font-family: var(--font-display);
+        font-size: 1.7rem;
+        font-weight: 800;
+        line-height: 1.06;
+        letter-spacing: -0.03em;
+    }
+
+    .selected-event__description,
+    .selected-event__empty p:last-child {
+        margin: 0 0 1.15rem;
+        color: rgb(255 255 255 / 80%);
+        font-size: 0.9rem;
+        line-height: 1.62;
+    }
+
+    .selected-event dl {
+        display: grid;
+        gap: 0.85rem;
+        margin: 0 0 1.4rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border-dark, rgb(255 255 255 / 13%));
+    }
+
+    .selected-event dl div {
+        padding: 0;
+        border: 0;
+    }
+
+    .selected-event dt {
+        color: var(--amber-glow, #f5be58);
+        font-size: 0.76rem;
+        font-weight: 700;
+    }
+
+    .selected-event dd {
+        margin: 0.2rem 0 0;
+        font-size: 0.92rem;
+        color: rgb(255 255 255 / 90%);
+    }
+
+    .selected-event__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem;
+        align-items: center;
+    }
+
+    .selected-event a {
+        display: inline-flex;
+        min-height: 2.6rem;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.55rem 1.1rem;
+        border-radius: 999px;
+        background: var(--amber-glow, #f5be58);
+        color: var(--sanctuary, #0a1714);
+        font-size: 0.84rem;
+        font-weight: 700;
+        text-decoration: none;
+        transition: background-color 180ms ease;
+    }
+
+    .selected-event a:hover,
+    .selected-event a:focus-visible {
+        background: #fde094;
+    }
+
+    .selected-event__ics {
+        display: inline-flex;
+        min-height: 2.6rem;
+        align-items: center;
+        padding: 0.55rem 1rem;
+        border-radius: 999px;
+        border: 1px solid rgb(255 255 255 / 24%);
+        background: rgb(255 255 255 / 10%);
+        color: var(--white, #ffffff);
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .selected-event__ics:hover {
+        background: rgb(255 255 255 / 18%);
+        border-color: var(--amber-glow, #f5be58);
+    }
+
+    .event-list-view {
+        margin-top: 1.15rem;
+        border-radius: var(--radius-card, 1.5rem);
+        border: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+        background: var(--white, #ffffff);
+        padding: 1.25rem 1.5rem;
+    }
+
+    .event-list-heading,
+    .event-list-row {
+        display: grid;
+        grid-template-columns: 6.5625rem minmax(18rem, 1.2fr) minmax(8rem, 0.55fr) minmax(9rem, 0.75fr) 4.875rem;
+        gap: 1.25rem;
+    }
+
+    .event-list-heading {
+        padding: 0 0 0.85rem;
+        color: var(--ink-muted, #4a5c55);
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+
+    .event-list-month {
+        border-top: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+    }
+
+    .event-list-month > h2 {
+        margin: 0;
+    }
+
+    .event-list-month ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .event-list-month li {
+        border-bottom: 1px solid var(--border-light, rgb(15 31 26 / 11%));
+    }
+
+    .event-list-month li:last-child {
+        border-bottom: 0;
+    }
+
+    .event-list-row {
+        align-items: center;
+        padding: 1.25rem 0;
+    }
+
+    .event-list-row__date {
+        margin: 0;
+        color: var(--ink, #0f1f1a);
+        font-family: var(--font-display);
+        font-size: 0.95rem;
+        font-weight: 800;
+    }
+
+    .event-list-row__date span {
+        display: block;
+        color: var(--sapphire, #16376b);
+        font-size: 0.74rem;
+        font-weight: 700;
+    }
+
+    .event-list-row__event h3 {
+        margin: 0 0 0.25rem;
+        color: var(--ink, #0f1f1a);
+        font-family: var(--font-display);
+        font-size: 1.2rem;
+        font-weight: 800;
+        line-height: 1.15;
+    }
+
+    .event-list-row__event > p:last-child {
+        margin: 0;
+        color: var(--ink-muted, #4a5c55);
+        font-size: 0.88rem;
+        line-height: 1.5;
+    }
+
+    .event-list-row__meta {
+        margin: 0;
+        color: var(--ink, #0f1f1a);
+        font-size: 0.88rem;
+        line-height: 1.45;
+    }
+
+    .event-list-row__mobile-label {
+        display: none;
+    }
+
+    .event-list-row > a {
+        display: inline-flex;
+        min-height: 2.5rem;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.35rem;
+        color: var(--sanctuary, #0a1714);
+        font-size: 0.86rem;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+    .event-list-row > a:hover,
+    .event-list-row > a:focus-visible {
+        color: var(--sapphire, #16376b);
+        text-decoration: underline;
+    }
+
+    .event-empty-state {
+        padding: 2.5rem 0;
+        color: var(--ink-muted, #4a5c55);
+    }
+
+    .event-empty-state h2 {
+        margin: 0 0 0.5rem;
+        color: var(--ink, #0f1f1a);
+        font-family: var(--font-display);
+    }
+
+    [data-event-filter-item][hidden],
+    [data-list-month][hidden],
+    [data-filter-empty][hidden],
+    [data-event-detail][hidden],
+    [data-selected-filter-empty][hidden] {
+        display: none;
+    }
+
+    @media (max-width: 62.5rem) {
+        .calendar-month-panel {
+            grid-template-columns: 1fr;
+        }
+
+        .selected-event {
+            min-height: auto;
+        }
+
+        .event-list-heading span:nth-child(4),
+        .event-list-row > .event-list-row__meta:last-of-type {
+            display: none;
+        }
+
+        .event-list-heading,
+        .event-list-row {
+            grid-template-columns: 5.9375rem minmax(0, 1.2fr) minmax(7rem, .55fr) 3.75rem;
+        }
+    }
+
+    @media (max-width: 43.75rem) {
+        .event-calendar__heading {
+            grid-template-columns: 1fr;
+        }
+
+        .event-calendar__search {
+            width: min(100%, 28rem);
+        }
+
+        .event-command {
+            align-items: flex-start;
+            flex-direction: column;
+        }
+
+        .event-command__tools {
+            max-width: 100%;
+            overflow-x: auto;
+            padding-bottom: .15rem;
+        }
+
+        .event-command__month {
+            min-width: 9rem;
+        }
+
+        .calendar-table {
+            min-width: 36rem;
+        }
+
+        .calendar-table__weekday-full {
+            display: none;
+        }
+
+        .calendar-table__weekday-short {
+            display: inline;
+        }
+
+        .calendar-day {
+            height: 4.5rem;
+        }
+
+        .calendar-day__event {
+            height: .4rem;
+            padding: 0;
+            color: transparent;
+        }
+
+        .event-list-heading,
+        .event-list-row > .event-list-row__meta {
+            display: none;
+        }
+
+        .event-list-row {
+            grid-template-columns: 5.3125rem minmax(0, 1fr) 3.4375rem;
+            gap: .75rem;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            scroll-behavior: auto !important;
+        }
+    }
+</style>
+
+<script>
+    const calendar = document.querySelector<HTMLElement>("[data-event-calendar]");
+
+    if (calendar) {
+        const viewButtons = Array.from(calendar.querySelectorAll<HTMLButtonElement>("[data-view-button]"));
+        const viewPanels = Array.from(calendar.querySelectorAll<HTMLElement>("[data-view-panel]"));
+        const monthPanels = Array.from(calendar.querySelectorAll<HTMLElement>("[data-month-panel]"));
+        const monthLabel = calendar.querySelector<HTMLElement>("[data-current-month]");
+        const previousMonth = calendar.querySelector<HTMLButtonElement>("[data-previous-month]");
+        const nextMonth = calendar.querySelector<HTMLButtonElement>("[data-next-month]");
+        const search = calendar.querySelector<HTMLInputElement>("[data-event-search-input]");
+        const category = calendar.querySelector<HTMLSelectElement>("[data-event-category-select]");
+        const status = calendar.querySelector<HTMLElement>("[data-calendar-status]");
+        const emptyState = calendar.querySelector<HTMLElement>("[data-filter-empty]");
+        let currentMonthIndex = 0;
+
+        // What the visitor picked in each month. Filters decide how much of it is shown.
+        interface Selection { date: string | undefined; eventIds: string[] }
+        const selections = new Map<HTMLElement, Selection>();
+
+        const eventIdsOf = (button: HTMLElement) => button.dataset.eventIds?.split(" ") ?? [];
+
+        const updateUrl = (updates: Record<string, string | undefined>, push = true) => {
+            const url = new URL(window.location.href);
+            Object.entries(updates).forEach(([key, value]) => {
+                if (value) url.searchParams.set(key, value);
+                else url.searchParams.delete(key);
+            });
+            // The #event-id hash goes stale as soon as the selection changes.
+            if ("event" in updates) url.hash = "";
+            window.history[push ? "pushState" : "replaceState"]({}, "", url);
+        };
+
+        const setView = (view: "month" | "list", push = true) => {
+            viewButtons.forEach((button) => {
+                button.setAttribute("aria-pressed", String(button.dataset.viewButton === view));
+            });
+            viewPanels.forEach((panel) => {
+                panel.hidden = panel.dataset.viewPanel !== view;
+            });
+            updateUrl({ view }, push);
+            if (status) status.textContent = `${view === "month" ? "Month" : "List"} view selected.`;
+        };
+
+        const showMonth = (index: number, push = true) => {
+            const boundedIndex = Math.max(0, Math.min(monthPanels.length - 1, index));
+            currentMonthIndex = boundedIndex;
+            monthPanels.forEach((panel, panelIndex) => panel.hidden = panelIndex !== boundedIndex);
+            const currentPanel = monthPanels[boundedIndex];
+            const currentKey = currentPanel?.dataset.monthPanel;
+            const currentName = currentPanel?.querySelector("caption")?.textContent?.trim() ?? "Selected month";
+            const previousName = monthPanels[boundedIndex - 1]?.querySelector("caption")?.textContent?.trim();
+            const nextName = monthPanels[boundedIndex + 1]?.querySelector("caption")?.textContent?.trim();
+
+            if (monthLabel) monthLabel.textContent = currentName;
+            if (previousMonth) {
+                previousMonth.disabled = boundedIndex === 0;
+                previousMonth.setAttribute("aria-label", previousName ? `Show ${previousName}` : "No previous month available");
+            }
+            if (nextMonth) {
+                nextMonth.disabled = boundedIndex === monthPanels.length - 1;
+                nextMonth.setAttribute("aria-label", nextName ? `Show ${nextName}` : "No next month available");
+            }
+            calendar.querySelectorAll<HTMLElement>("[data-list-month]").forEach((listMonth) => {
+                const hasVisibleRows = Array.from(listMonth.querySelectorAll<HTMLElement>("[data-event-filter-item]"))
+                    .some((row) => !row.hidden);
+                listMonth.hidden = listMonth.dataset.listMonth !== currentKey || !hasVisibleRows;
+            });
+            updateUrl(push ? { month: currentKey, event: undefined } : { month: currentKey }, push);
+            if (status) status.textContent = `${currentName} shown.`;
+        };
+
+        const matchesFilters = (element: HTMLElement) => {
+            const query = search?.value.trim().toLowerCase() ?? "";
+            const selectedCategory = category?.value ?? "";
+            return (!query || element.dataset.eventSearch?.includes(query))
+                && (!selectedCategory || element.dataset.eventCategory === selectedCategory);
+        };
+
+        // Shows the selected events that match the filters, or else the month's first match.
+        const renderSelection = (panel: HTMLElement) => {
+            const details = Array.from(panel.querySelectorAll<HTMLElement>("[data-event-detail]"));
+            const dateButtons = Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-calendar-date]"));
+            const matching = details.filter(matchesFilters);
+            const selection = selections.get(panel);
+            let selectedDate = selection?.date;
+            let visible = matching.filter((detail) => selection?.eventIds.includes(detail.dataset.eventDetail ?? ""));
+
+            if (visible.length === 0) {
+                visible = matching.slice(0, 1);
+                const fallbackId = visible[0]?.dataset.eventDetail ?? "";
+                selectedDate = dateButtons.find((button) => eventIdsOf(button).includes(fallbackId))?.dataset.calendarDate;
+            }
+
+            details.forEach((detail) => detail.hidden = !visible.includes(detail));
+            dateButtons.forEach((button) => {
+                button.setAttribute("aria-pressed", String(button.dataset.calendarDate === selectedDate));
+            });
+            const filteredEmpty = panel.querySelector<HTMLElement>("[data-selected-filter-empty]");
+            if (filteredEmpty) filteredEmpty.hidden = visible.length > 0;
+        };
+
+        const selectEvent = (eventId: string) => {
+            const holdsEvent = (panel: HTMLElement | undefined) =>
+                Array.from(panel?.querySelectorAll<HTMLElement>("[data-event-detail]") ?? [])
+                    .some((detail) => detail.dataset.eventDetail === eventId);
+            const currentPanel = monthPanels[currentMonthIndex];
+            const panel = holdsEvent(currentPanel) ? currentPanel : monthPanels.find(holdsEvent);
+            if (!panel) return false;
+
+            const dateButton = Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-calendar-date]"))
+                .find((button) => eventIdsOf(button).includes(eventId));
+            selections.set(panel, { date: dateButton?.dataset.calendarDate, eventIds: [eventId] });
+            showMonth(monthPanels.indexOf(panel), false);
+            return true;
+        };
+
+        const applyFilters = (monthChanged = false) => {
+            calendar.querySelectorAll<HTMLElement>("[data-event-filter-item]").forEach((item) => {
+                item.hidden = !matchesFilters(item);
+            });
+
+            calendar.querySelectorAll<HTMLButtonElement>("[data-calendar-date]").forEach((button) => {
+                const visibleCount = button.querySelectorAll("[data-event-filter-item]:not([hidden])").length;
+                button.disabled = visibleCount === 0;
+                button.setAttribute(
+                    "aria-label",
+                    `${button.dataset.dateLabel}, ${visibleCount || "no matching"} ${visibleCount === 1 ? "event" : "events"}`,
+                );
+            });
+
+            const currentMonthKey = monthPanels[currentMonthIndex]?.dataset.monthPanel;
+            let visibleRows = 0;
+            calendar.querySelectorAll<HTMLElement>("[data-list-month]").forEach((month) => {
+                const rows = Array.from(month.querySelectorAll<HTMLElement>("[data-event-filter-item]"));
+                const visible = rows.filter((row) => !row.hidden).length;
+                const isCurrentMonth = month.dataset.listMonth === currentMonthKey;
+                month.hidden = !isCurrentMonth || visible === 0;
+                if (isCurrentMonth) visibleRows += visible;
+            });
+            if (emptyState) emptyState.hidden = visibleRows !== 0;
+
+            monthPanels.forEach(renderSelection);
+            const monthNotice = monthChanged ? `${monthLabel?.textContent} shown. ` : "";
+            if (status) status.textContent = `${monthNotice}${visibleRows} matching ${visibleRows === 1 ? "event" : "events"}.`;
+        };
+
+        viewButtons.forEach((button) => button.addEventListener("click", () => {
+            setView(button.dataset.viewButton === "list" ? "list" : "month");
+        }));
+        previousMonth?.addEventListener("click", () => {
+            showMonth(currentMonthIndex - 1);
+            applyFilters(true);
+        });
+        nextMonth?.addEventListener("click", () => {
+            showMonth(currentMonthIndex + 1);
+            applyFilters(true);
+        });
+        search?.addEventListener("input", () => applyFilters());
+        category?.addEventListener("change", () => applyFilters());
+        calendar.querySelectorAll<HTMLButtonElement>("[data-calendar-date]").forEach((button) => {
+            button.addEventListener("click", () => {
+                const monthPanel = button.closest<HTMLElement>("[data-month-panel]");
+                const firstVisible = button.querySelector<HTMLElement>("[data-event-filter-item]:not([hidden])");
+                if (!monthPanel || !firstVisible) return;
+                selections.set(monthPanel, { date: button.dataset.calendarDate, eventIds: eventIdsOf(button) });
+                renderSelection(monthPanel);
+                updateUrl({ event: firstVisible.dataset.eventId, month: monthPanel.dataset.monthPanel });
+            });
+        });
+
+        const scrollToSelected = (eventId: string) => {
+            const target = Array.from(calendar.querySelectorAll<HTMLElement>(
+                "[data-view-panel]:not([hidden]) :is([data-event-detail], [data-list-month] [data-event-id])",
+            )).find((element) =>
+                (element.dataset.eventDetail ?? element.dataset.eventId) === eventId
+                && element.getClientRects().length > 0);
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            target?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+        };
+
+        const restoreUrlState = () => {
+            const url = new URL(window.location.href);
+            const requestedView = url.searchParams.get("view");
+            const defaultView = window.matchMedia("(max-width: 40rem)").matches ? "list" : "month";
+            setView(requestedView === "list" || requestedView === "month" ? requestedView : defaultView, false);
+
+            const requestedMonth = url.searchParams.get("month");
+            const monthIndex = monthPanels.findIndex((panel) => panel.dataset.monthPanel === requestedMonth);
+            showMonth(monthIndex >= 0 ? monthIndex : 0, false);
+
+            selections.delete(monthPanels[currentMonthIndex]);
+            const requestedEvent = url.searchParams.get("event");
+            const found = requestedEvent !== null && selectEvent(requestedEvent);
+            applyFilters(true);
+            return found ? requestedEvent : undefined;
+        };
+
+        // Static builds freeze "today" at build time, so move the marker to the real date.
+        // Saskatchewan stays on UTC-6 all year.
+        const today = new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
+        calendar.querySelectorAll<HTMLElement>("[data-calendar-day]").forEach((cell) => {
+            const isToday = cell.dataset.calendarDay === today;
+            const marker = cell.querySelector(":scope > button, :scope > .calendar-day__number");
+            cell.classList.toggle("calendar-day--today", isToday);
+            if (isToday) marker?.setAttribute("aria-current", "date");
+            else marker?.removeAttribute("aria-current");
+        });
+
+        window.addEventListener("popstate", restoreUrlState);
+        const linkedEvent = restoreUrlState();
+        // Wait a frame so the chosen view and month are laid out before scrolling.
+        if (linkedEvent) requestAnimationFrame(() => scrollToSelected(linkedEvent));
+    }
+
+    const syncBox = document.querySelector<HTMLElement>("[data-calendar-sync]");
+    if (syncBox) {
+        const feedLink = syncBox.querySelector<HTMLAnchorElement>("[data-calendar-feed]");
+        const googleLink = syncBox.querySelector<HTMLAnchorElement>("[data-google-cal-subscribe]");
+        const webcalLink = syncBox.querySelector<HTMLAnchorElement>("[data-webcal-subscribe]");
+        const copyBtn = syncBox.querySelector<HTMLButtonElement>("[data-copy-cal-url]");
+        const copyStatus = syncBox.querySelector<HTMLElement>("[data-copy-cal-status]");
+
+        if (feedLink) {
+            const feedUrl = new URL(feedLink.getAttribute("href") ?? "/cornerstone-calendar.ics", window.location.href).href;
+            const webcalUrl = feedUrl.replace(/^https?:/, "webcal:");
+            if (googleLink) {
+                googleLink.href = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`;
+            }
+            if (webcalLink) {
+                webcalLink.href = webcalUrl;
+            }
+            if (copyBtn && navigator.clipboard) {
+                copyBtn.hidden = false;
+                copyBtn.addEventListener("click", async () => {
+                    try {
+                        await navigator.clipboard.writeText(feedUrl);
+                        if (copyStatus) {
+                            copyStatus.textContent = "Calendar link copied — paste it into Apple Calendar, Google Calendar, or Outlook.";
+                        }
+                    } catch {
+                        if (copyStatus) {
+                            copyStatus.textContent = "Could not copy automatically. Use the Download (.ics) button above instead.";
+                        }
+                    }
+                });
+            }
+        }
+    }
+</script>

@@ -1,0 +1,19 @@
+---
+// Photo viewer for one [data-lightbox-group]; site-motion.ts wires it to that group's [data-gallery-open] buttons.
+const { label } = Astro.props as { label: string };
+---
+
+<dialog class="we-lightbox" data-gallery-dialog aria-label={label}>
+    <div class="we-lightbox__inner">
+        <button type="button" class="we-lightbox__close" data-gallery-close aria-label="Close photo viewer">×</button>
+        <img data-gallery-image alt="" />
+        <div class="we-lightbox__foot">
+            <p data-gallery-description aria-live="polite"></p>
+            <div class="we-lightbox__nav">
+                <button type="button" data-gallery-previous aria-label="Previous photo">←</button>
+                <span data-gallery-count></span>
+                <button type="button" data-gallery-next aria-label="Next photo">→</button>
+            </div>
+        </div>
+    </div>
+</dialog>
