@@ -91,6 +91,10 @@ jobs:
         if: steps.scope.outputs.run == 'true' && steps.scope.outputs.build_filters != ''
         run: pnpm ${{ steps.scope.outputs.build_filters }} build
 
+      - name: Test the shared newsletters package
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.newsletters == 'true'
+        run: pnpm newsletters:test
+
       - name: Test the sermon pipeline
         if: steps.scope.outputs.run == 'true' && steps.scope.outputs.sermons == 'true'
         run: pnpm sermons:test

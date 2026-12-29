@@ -13,11 +13,11 @@ const script = fileURLToPath(new URL("./change-scope.mjs", import.meta.url));
 // The checks that would run, as a short sorted list.
 function runs(...files) {
   const scope = classify(files);
-  return ["audit", "churchmain", "functions", "sermons", "studio", "typegen", "womanexcel"]
+  return ["audit", "churchmain", "functions", "newsletters", "sermons", "studio", "typegen", "womanexcel"]
     .filter((key) => scope[key]);
 }
 const everything = [
-  "audit", "churchmain", "functions", "sermons", "studio", "typegen", "womanexcel",
+  "audit", "churchmain", "functions", "newsletters", "sermons", "studio", "typegen", "womanexcel",
 ];
 
 test("recognises documentation", () => {
@@ -133,6 +133,11 @@ test("outputs name the workspaces and sites to run", () => {
   const outputs = toOutputs(classify(["apps/womanexcel/src/pages/index.astro"]));
   assert.equal(outputs.build_filters, "--filter @churchwebsite/womanexcel");
   assert.equal(outputs.route_sites, "--site womanexcel");
+  assert.equal(outputs.newsletters, "false");
+  assert.equal(
+    toOutputs(classify(["packages/newsletters/src/sanity-image.ts"])).newsletters,
+    "true",
+  );
 });
 
 test("CodeQL scans only the languages that changed", () => {
