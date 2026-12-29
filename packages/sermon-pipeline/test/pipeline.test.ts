@@ -66,6 +66,7 @@ import { isSafePublicHttpsUrl } from "../src/utils/safe-url.js";
 import { downloadAudioTrack } from "../src/youtube/audio-source.js";
 import { parseJson3Captions, parseVttCaptions } from "../src/youtube/captions.js";
 import {
+  describeYtDlpError,
   fetchChannelBackfillEntries,
   fetchChannelRssEntries,
   fetchPublicVideoMetadata,
@@ -77,7 +78,6 @@ import {
   parseYouTubeRssFeed,
 } from "../src/youtube/discovery.js";
 import {
-  MAX_VISUAL_REFERENCE_PORTRAITS,
   segmentYouTubeVideoWithGemini,
   selectVisualVerificationWindow,
   transcribeYouTubeRangeWithGemini,
@@ -1395,7 +1395,7 @@ test("introduction and sermon cues never overlap", () => {
 
 test("portrait checks prioritize preachers within the 24-image limit, sample mid-sermon, and warn on failure", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
-  const worshipTeam = Array.from({ length: MAX_VISUAL_REFERENCE_PORTRAITS }, (_, index) => ({
+  const worshipTeam = Array.from({ length: 24 }, (_, index) => ({
     ...samplePeople[2],
     _id: `person-worship-${index}`,
     photoUrl: `https://cdn.sanity.io/worship-${index}.jpg`,
@@ -1426,24 +1426,24 @@ test("portrait checks prioritize preachers within the 24-image limit, sample mid
     },
   });
 
-  assert.equal(portraits.length, MAX_VISUAL_REFERENCE_PORTRAITS);
+  assert.equal(portraits.length, 24);
   assert.match(portraits[0], /guest-preacher/);
   assert.doesNotMatch(payload, /black (?:man|woman)/i);
   assert.match(payload, /"startOffset":"4739s"/);
   assert.match(payload, /"endOffset":"4829s"/);
   assert.match(payload, /"fps":0\.1/);
-  assert.match(payload, /hats\/headwear, or glasses/i);
   assert.equal(result, undefined);
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Visual speaker verification failed: HTTP 429/);
 
-  assert.deepEqual(selectVisualVerificationWindow(3600, 6132), { clipStart: 4739, clipEnd: 4829 });
   assert.deepEqual(selectVisualVerificationWindow(100, 145), { clipStart: 100, clipEnd: 145 });
+  assert.deepEqual(selectVisualVerificationWindow(-10, 50), { clipStart: 0, clipEnd: 50 });
   assert.equal(selectVisualVerificationWindow(100, 110), undefined);
 });
 
-test("refineSermonStartFromTranscript trims pre-sermon prayers and hymns while guarding bounds", async () => {
+test("refineSermonStartFromTranscript trims pre-sermon lead-in and enforces inspected-window bounds", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const baseSeg = validateSegmentationBounds(
-    { sermonStartSeconds: 3600, sermonEndSeconds: 6132, rationale: "Coarse video scan." },
+    { sermonStartSeconds: 3600, sermonEndSeconds: 7200, rationale: "Coarse video scan." },
     8193,
     "Sunday Service",
   );
@@ -1454,7 +1454,44 @@ test("refineSermonStartFromTranscript trims pre-sermon prayers and hymns while g
     { startSeconds: 4540, endSeconds: 6100, text: "Open your Bibles to Mark 4:26, Bring In The Sickle." },
   ];
 
+  let seenPrompt = "";
   const refined = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async <T>(req: { userPrompt: string }) => {
+        seenPrompt = req.userPrompt;
+        return {
+          hasPreSermonLeadIn: true,
+          refinedSermonStartSeconds: 4278,
+          rationale: "Trimmed opening prayers and Sunday hymn.",
+        } as T;
+      },
+    },
+  });
+  assert.match(seenPrompt, /\[1:11:18 \| 4278s\]/);
+  assert.equal(refined.sermonStartSeconds, 4278);
+  assert.equal(refined.introStartSeconds, 4098);
+  assert.equal(refined.introEndSeconds, 4278);
+  assert.match(refined.rationale, /1:11:18/);
+
+  // Rejects timestamps beyond inspectEnd (4800s) even when > 35% of the sermon remains.
+  const pastInspectEnd = await refineSermonStartFromTranscript({
+    video: sampleVideo,
+    segmentation: baseSeg,
+    cues,
+    llm: {
+      name: "stub",
+      generateJson: async <T>() =>
+        ({ hasPreSermonLeadIn: true, refinedSermonStartSeconds: 5700, rationale: "Uninspected" }) as T,
+    },
+  });
+  assert.equal(pastInspectEnd.sermonStartSeconds, 3600);
+
+  // Rejects non-boolean string "false" for hasPreSermonLeadIn.
+  const stringFalse = await refineSermonStartFromTranscript({
     video: sampleVideo,
     segmentation: baseSeg,
     cues,
@@ -1462,31 +1499,32 @@ test("refineSermonStartFromTranscript trims pre-sermon prayers and hymns while g
       name: "stub",
       generateJson: async <T>() =>
         ({
-          hasPreSermonLeadIn: true,
+          hasPreSermonLeadIn: "false" as unknown as boolean,
           refinedSermonStartSeconds: 4278,
-          rationale: "Trimmed opening prayers and Sunday hymn.",
+          rationale: "Malformed flag",
         }) as T,
     },
   });
-  assert.equal(refined.sermonStartSeconds, 4278);
-  assert.equal(refined.introStartSeconds, 4098);
-  assert.equal(refined.introEndSeconds, 4278);
-  assert.match(refined.rationale, /1:11:18/);
+  assert.equal(stringFalse.sermonStartSeconds, 3600);
 
-  // Overly aggressive shift leaving < 35% of the sermon is rejected safely.
-  const rejected = await refineSermonStartFromTranscript({
+  // Rejects a boundary that would leave zero cues under selectServiceCues's 2s boundary tolerance.
+  const boundaryOnly = await refineSermonStartFromTranscript({
     video: sampleVideo,
     segmentation: baseSeg,
-    cues,
+    cues: [
+      { startSeconds: 3600, endSeconds: 3800, text: "Prayer 1." },
+      { startSeconds: 3800, endSeconds: 4000, text: "Hymn." },
+      { startSeconds: 4000, endSeconds: 4200, text: "Ends right at proposed start." },
+    ],
     llm: {
       name: "stub",
       generateJson: async <T>() =>
-        ({ hasPreSermonLeadIn: true, refinedSermonStartSeconds: 5900, rationale: "Too late" }) as T,
+        ({ hasPreSermonLeadIn: true, refinedSermonStartSeconds: 4200, rationale: "Too late" }) as T,
     },
   });
-  assert.equal(rejected.sermonStartSeconds, 3600);
+  assert.equal(boundaryOnly.sermonStartSeconds, 3600);
 
-  // LLM failure leaves the original segmentation intact.
+  // LLM failure warns and leaves the original segmentation intact.
   const errored = await refineSermonStartFromTranscript({
     video: sampleVideo,
     segmentation: baseSeg,
@@ -1499,20 +1537,43 @@ test("refineSermonStartFromTranscript trims pre-sermon prayers and hymns while g
     },
   });
   assert.equal(errored.sermonStartSeconds, 3600);
+  assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /start refinement failed \(timeout\)/);
+});
 
-  // Clamping end time when media ends before a coarse 30-minute boundary (e.g. 5400s on a 5008s video).
+test("clampSermonEndToObservedMedia uses max cue end and never retains impossible early-ended bounds", () => {
   const overlong = validateSegmentationBounds(
     { sermonStartSeconds: 1800, sermonEndSeconds: 5400 },
     5400,
     "Mid-week Service",
   );
+  // Uses maximum endSeconds across cues even if the trailing cue ends earlier than a prior cue.
   const clamped = clampSermonEndToObservedMedia(
     overlong,
-    [{ startSeconds: 1800, endSeconds: 5007.2, text: "Closing prayer." }],
+    [
+      { startSeconds: 4950, endSeconds: 5007.2, text: "Closing prayer." },
+      { startSeconds: 4990, endSeconds: 5001, text: "Overlapping amen." },
+    ],
     true,
   );
   assert.equal(clamped.sermonEndSeconds, 5008);
-  assert.equal(clampSermonEndToObservedMedia(overlong, [{ startSeconds: 1800, endSeconds: 5007.2, text: "x" }], false).sermonEndSeconds, 5400);
+
+  // Even <= 60s of observed content is clamped instead of leaving an impossible 5400s end.
+  const veryShort = clampSermonEndToObservedMedia(
+    overlong,
+    [{ startSeconds: 1800, endSeconds: 1845, text: "Brief clip." }],
+    true,
+  );
+  assert.equal(veryShort.sermonEndSeconds, 1845);
+
+  // Does not clamp when media end was not confirmed early.
+  assert.equal(
+    clampSermonEndToObservedMedia(
+      overlong,
+      [{ startSeconds: 1800, endSeconds: 5007.2, text: "x" }],
+      false,
+    ).sermonEndSeconds,
+    5400,
+  );
 });
 
 test("reads live state, Saskatoon dates, and title dates from public metadata", async () => {
@@ -1643,7 +1704,20 @@ test("backfill merges both tabs newest-first, passes cookies, and fails loudly",
   assert.deepEqual(entries.map((entry) => entry.youtubeId), ["stream00001", "video000001"]);
   assert.equal(seenArgs.length, 2);
   assert.ok(seenArgs.every((args) => args.includes("/tmp/cookies.txt")));
-  assert.ok(seenArgs.every((args) => args.includes("--js-runtimes") && args.includes("node")));
+  assert.ok(
+    seenArgs.every((args) => {
+      const idx = args.indexOf("--js-runtimes");
+      return idx >= 0 && args[idx + 1] === "node";
+    }),
+  );
+  assert.equal(
+    describeYtDlpError(
+      Object.assign(new Error("Command failed: yt-dlp ..."), {
+        stderr: "WARNING: something\nERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot\n",
+      }),
+    ),
+    "ERROR: [youtube] K096VvuB_wE: Sign in to confirm you're not a bot",
+  );
 
   const oneTabDown = await fetchChannelBackfillEntries({
     runYtDlp: async (args) => {
@@ -1734,6 +1808,38 @@ test("YouTube transcription only stops early when the media really ended", async
   // Same error far before the verified end, or an unrelated 400, must not truncate silently.
   await assert.rejects(transcribe("The start offset is out of range.", 7200).cues, /400/);
   await assert.rejects(transcribe("API key not valid.").cues, /API key not valid/);
+
+  // Partially overlong final chunk (e.g. 4855-5220s on a 5008s video) recovers the valid tail.
+  const tailWarnings: string[] = [];
+  const recoveredCues = await transcribeYouTubeRangeWithGemini({
+    youtubeUrl: sampleVideo.url,
+    rangeStartSeconds: 4500,
+    rangeEndSeconds: 5220,
+    speakerNames: [],
+    apiKey: "test",
+    warnings: tailWarnings,
+    retryDelayMs: 0,
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+      };
+      const meta = body.contents[0].parts[0].videoMetadata!;
+      const start = Number.parseInt(meta.startOffset ?? "0", 10);
+      const end = Number.parseInt(meta.endOffset ?? "0", 10);
+      if (end > 5008) {
+        return new Response("end_offset exceeds video duration", { status: 400 });
+      }
+      const len = end - start;
+      const text = JSON.stringify({
+        segments: [{ startSeconds: 0, endSeconds: len, text: `Chunk ${start}-${end}.` }],
+      });
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    },
+  });
+  const maxRecoveredEnd = Math.max(...recoveredCues.map((c) => c.endSeconds));
+  assert.ok(maxRecoveredEnd >= 4980 && maxRecoveredEnd <= 5008, `expected tail recovery near 5008s, got ${maxRecoveredEnd}s`);
+  assert.equal(tailWarnings.length, 1);
+  assert.match(tailWarnings[0], /Transcript stops at/);
 });
 
 test("audio overrides must use https and stay under the size limit", async () => {

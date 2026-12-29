@@ -7,6 +7,7 @@ import {
   decodeHtmlEntities,
   DEFAULT_CHANNEL_ID,
   extractYoutubeId,
+  sanitizeLogText,
 } from "../utils/format.js";
 import { fetchWithRetry } from "../utils/http.js";
 
@@ -485,6 +486,28 @@ export async function fetchPublicVideoMetadata(
   };
 }
 
+/**
+ * Extracts the concise yt-dlp diagnostic (preferring stderr `ERROR:` lines) so CI logs
+ * reveal why YouTube failed instead of stopping at `Command failed: yt-dlp ...`.
+ */
+export function describeYtDlpError(error: unknown): string {
+  const errObj = error as { stderr?: unknown; message?: unknown } | null | undefined;
+  const stderr =
+    typeof errObj?.stderr === "string"
+      ? errObj.stderr
+      : Buffer.isBuffer(errObj?.stderr)
+        ? errObj.stderr.toString("utf8")
+        : "";
+  const message = error instanceof Error ? error.message : String(error);
+  const lines = `${stderr}\n${message}`
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const errorLine = [...lines].reverse().find((line) => /^ERROR:/i.test(line));
+  const detail = errorLine ?? lines[0] ?? "unknown error";
+  return sanitizeLogText(detail).slice(0, 300);
+}
+
 export async function fetchVideoMetadata(
   youtubeUrlOrId: string,
   cookiesFilePath?: string,
@@ -526,9 +549,7 @@ export async function fetchVideoMetadata(
     };
   } catch (error) {
     console.warn(
-      `yt-dlp metadata lookup failed for ${youtubeId} (${
-        error instanceof Error ? error.message.split("\n")[0] : String(error)
-      }); using public RSS/oEmbed fallback.`,
+      `yt-dlp metadata lookup failed for ${youtubeId} (${describeYtDlpError(error)}); using public RSS/oEmbed fallback.`,
     );
     return fetchPublicVideoMetadata(youtubeId, undefined, undefined, discovered);
   }

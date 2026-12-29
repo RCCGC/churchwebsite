@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import type { TimedCue } from "../types.js";
 import { decodeHtmlEntities, extractYoutubeId } from "../utils/format.js";
+import { describeYtDlpError } from "./discovery.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -136,7 +137,10 @@ export async function fetchYouTubeAutoCaptions(
 
   try {
     await execFileAsync("yt-dlp", args, { maxBuffer: 16 * 1024 * 1024 });
-  } catch {
+  } catch (error) {
+    console.warn(
+      `  yt-dlp caption lookup unavailable for ${youtubeId} (${describeYtDlpError(error)}).`,
+    );
     return [];
   }
 

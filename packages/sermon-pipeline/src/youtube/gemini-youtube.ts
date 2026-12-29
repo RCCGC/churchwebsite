@@ -328,12 +328,12 @@ export async function segmentYouTubeVideoWithGemini(options: {
                   {
                     serviceType: "Sunday Service | Mid-week Service | Power Night | Special Service",
                     totalDurationSeconds: totalDuration,
-                    sermonStartSeconds: 2700,
-                    sermonEndSeconds: 5400,
-                    introStartSeconds: 2520,
-                    introEndSeconds: 2700,
-                    detectedPreacherName: "Pastor Reuben Adeleye",
-                    preacherVisualOrIntroEvidence: "Brief factual evidence from timeline",
+                    sermonStartSeconds: 2745,
+                    sermonEndSeconds: 5120,
+                    introStartSeconds: 2565,
+                    introEndSeconds: 2745,
+                    detectedPreacherName: null,
+                    preacherVisualOrIntroEvidence: "Brief factual evidence from timeline (set detectedPreacherName only if explicitly spoken on mic or shown on screen)",
                     contributorWindows: [
                       {
                         role: "Service Host | Worship Lead | Opening / Closing Prayer | Announcements | Special Ministration",
@@ -398,12 +398,17 @@ export function selectVisualVerificationWindow(
   sermonStartSeconds: number,
   sermonEndSeconds: number,
 ): { clipStart: number; clipEnd: number } | undefined {
-  const rawLen = sermonEndSeconds - sermonStartSeconds;
-  if (!Number.isFinite(rawLen) || rawLen < 15) return undefined;
+  if (!Number.isFinite(sermonStartSeconds) || !Number.isFinite(sermonEndSeconds)) {
+    return undefined;
+  }
+  const safeStart = Math.max(0, Math.floor(sermonStartSeconds));
+  const safeEnd = Math.floor(sermonEndSeconds);
+  const rawLen = safeEnd - safeStart;
+  if (rawLen < 15) return undefined;
   const clipDuration = Math.min(90, rawLen);
   const maxOffset = Math.max(0, rawLen - clipDuration);
-  const clipStart = sermonStartSeconds + Math.min(maxOffset, Math.floor(rawLen * 0.45));
-  const clipEnd = Math.min(sermonEndSeconds, clipStart + clipDuration);
+  const clipStart = safeStart + Math.min(maxOffset, Math.floor(rawLen * 0.45));
+  const clipEnd = Math.min(safeEnd, clipStart + clipDuration);
   if (clipEnd - clipStart < 15) return undefined;
   return { clipStart, clipEnd };
 }
@@ -495,9 +500,11 @@ export async function verifyPreacherVisuallyWithGemini(options: {
     },
   });
 
+  const sliceLengthSeconds = Math.max(1, Math.round(clipEnd - clipStart));
+
   parts.push({
     text: [
-      `Compare the person preaching at the pulpit in this 90-second sermon video slice (${formatSeconds(clipStart)} to ${formatSeconds(clipEnd)}) strictly against the ${loadedPortraits.length} Reference Portraits provided above.`,
+      `Compare the person preaching at the pulpit in this ${sliceLengthSeconds}-second sermon video slice (${formatSeconds(clipStart)} to ${formatSeconds(clipEnd)}) strictly against the ${loadedPortraits.length} Reference Portraits provided above.`,
       "BE VERY STRICT: Decide only by comparing individual facial features (face shape, eyes, nose, mouth, jawline, hairline, facial hair) with one specific reference portrait. Ignore clothing, hats/headwear, or glasses (never match two people just because they wear similar outfits or hats, and do not reject a clear facial match solely because someone put on or removed glasses/headwear). If headwear, glasses, or camera angle obscure the face too much to be sure, return 'UNCLEAR'. Never infer identity from general resemblance, demographics, clothing, role, or who usually preaches. Only return verdict='MATCHED' with a personId when those features clearly match that portrait; when in doubt, return 'UNCLEAR'.",
       "Verdict options:",
       "- 'MATCHED': The preacher at the pulpit clearly matches one of the Reference Portraits above (set matchedPersonId to that exact personId).",
@@ -603,6 +610,11 @@ function isMediaRangeError(message: string): boolean {
   );
 }
 
+/** True when a media-range 400 explicitly points to startOffset being past the recording end. */
+function isStartOffsetRangeError(message: string): boolean {
+  return /\bstart[ _]?offset\b/i.test(message) && !/\bend[ _]?offset\b/i.test(message);
+}
+
 interface GeminiYouTubeTranscriptRaw {
   segments?: Array<{
     startSeconds?: number;
@@ -658,6 +670,51 @@ export async function transcribeYouTubeRangeWithGemini(options: {
     required: ["segments"],
   };
 
+  const transcribeChunk = async (
+    sliceStart: number,
+    sliceEnd: number,
+  ): Promise<TimedCue[]> => {
+    const sliceDuration = Math.max(1, sliceEnd - sliceStart);
+    const prompt = [
+      "Transcribe ALL spoken words in this church sermon video segment VERBATIM in English.",
+      `Context & proper nouns to spell accurately: ${vocabHint}`,
+      `This video slice is ${sliceDuration} seconds long (from 0s to ${sliceDuration}s relative to the slice start).`,
+      "Do NOT summarize, paraphrase, or omit sentences. Ignore purely instrumental music; keep introductions, scripture readings, prayers, and preaching verbatim.",
+      "Group spoken sentences into clean ~25-45 second segments with startSeconds and endSeconds relative to this slice (0 to slice length).",
+    ].join("\n");
+
+    const parsed = await callGeminiWithYouTubePart<GeminiYouTubeTranscriptRaw>({
+      apiKey: options.apiKey,
+      model,
+      youtubeUrl: options.youtubeUrl,
+      prompt,
+      startOffsetSeconds: sliceStart,
+      endOffsetSeconds: sliceEnd,
+      fps: 0.01,
+      mediaResolution: "MEDIA_RESOLUTION_LOW",
+      ...(model.includes("lite") ? {} : { thinkingBudget: 0 }),
+      temperature: 0,
+      responseSchema: transcriptSchema,
+      maxOutputTokens: 8192,
+      fetchImpl: options.fetchImpl,
+      retryDelayMs: options.retryDelayMs,
+    });
+
+    return (parsed.segments ?? [])
+      .map((seg) => ({
+        startSeconds: Math.max(0, Math.min(sliceDuration, Number(seg.startSeconds ?? 0))),
+        endSeconds: Math.max(
+          0,
+          Math.min(
+            sliceDuration,
+            Number(seg.endSeconds ?? Number(seg.startSeconds ?? 0) + 20),
+          ),
+        ),
+        text: (seg.text ?? "").trim(),
+      }))
+      .filter((cue) => cue.text.length > 0);
+  };
+
   const chunkOutputs: Array<{ chunkStart: number; cues: TimedCue[] }> = [];
   let cursor = safeStart;
   let index = 0;
@@ -665,34 +722,10 @@ export async function transcribeYouTubeRangeWithGemini(options: {
   while (cursor < safeEnd) {
     const chunkStart = index === 0 ? cursor : Math.max(safeStart, cursor - overlap);
     const chunkEnd = Math.min(safeEnd, cursor + chunkSize);
-    const chunkDuration = Math.max(1, chunkEnd - chunkStart);
 
-    const prompt = [
-      "Transcribe ALL spoken words in this church sermon video segment VERBATIM in English.",
-      `Context & proper nouns to spell accurately: ${vocabHint}`,
-      `This video slice is ${chunkDuration} seconds long (from 0s to ${chunkDuration}s relative to the slice start).`,
-      "Do NOT summarize, paraphrase, or omit sentences. Ignore purely instrumental music; keep introductions, scripture readings, prayers, and preaching verbatim.",
-      "Group spoken sentences into clean ~25-45 second segments with startSeconds and endSeconds relative to this slice (0 to slice length).",
-    ].join("\n");
-
-    let parsed: GeminiYouTubeTranscriptRaw;
+    let cues: TimedCue[];
     try {
-      parsed = await callGeminiWithYouTubePart<GeminiYouTubeTranscriptRaw>({
-        apiKey: options.apiKey,
-        model,
-        youtubeUrl: options.youtubeUrl,
-        prompt,
-        startOffsetSeconds: chunkStart,
-        endOffsetSeconds: chunkEnd,
-        fps: 0.01,
-        mediaResolution: "MEDIA_RESOLUTION_LOW",
-        ...(model.includes("lite") ? {} : { thinkingBudget: 0 }),
-        temperature: 0,
-        responseSchema: transcriptSchema,
-        maxOutputTokens: 8192,
-        fetchImpl: options.fetchImpl,
-        retryDelayMs: options.retryDelayMs,
-      });
+      cues = await transcribeChunk(chunkStart, chunkEnd);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       // Only treat a failed later chunk as "ran past the end of the recording" when the error says
@@ -700,27 +733,39 @@ export async function transcribeYouTubeRangeWithGemini(options: {
       const nearKnownEnd =
         !options.knownDurationSeconds || chunkEnd >= options.knownDurationSeconds - 60;
       if (index > 0 && nearKnownEnd && isMediaRangeError(msg)) {
-        const warning = `Transcript stops at ${formatSeconds(chunkStart)}: YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)}). Verify the sermon end time.`;
+        // When chunkEnd overshoots the recording length (not startOffset already past the end),
+        // binary-search the remaining window in at most 4 probes to recover the valid tail.
+        let recoveredUntil = chunkStart;
+        if (!isStartOffsetRangeError(msg) && chunkEnd - chunkStart > 45) {
+          let lo = chunkStart;
+          let hi = chunkEnd;
+          let probes = 0;
+          while (hi - lo > 45 && probes < 4) {
+            probes += 1;
+            const probeStart = lo === chunkStart ? chunkStart : Math.max(chunkStart, lo - overlap);
+            const probeEnd = lo + Math.floor((hi - lo) / 2);
+            if (probeEnd - probeStart < 20) break;
+            try {
+              const tailCues = await transcribeChunk(probeStart, probeEnd);
+              chunkOutputs.push({ chunkStart: probeStart, cues: tailCues });
+              lo = probeEnd;
+              recoveredUntil = probeEnd;
+            } catch (probeError) {
+              const probeMsg =
+                probeError instanceof Error ? probeError.message : String(probeError);
+              if (!isMediaRangeError(probeMsg)) throw probeError;
+              if (isStartOffsetRangeError(probeMsg)) break;
+              hi = probeEnd;
+            }
+          }
+        }
+        const warning = `Transcript stops at ${formatSeconds(recoveredUntil)}: YouTube media ended before the detected sermon end (${formatSeconds(safeEnd)}). Verify the sermon end time.`;
         console.warn(`  ${warning}`);
         options.warnings?.push(warning);
         break;
       }
       throw error;
     }
-
-    const cues: TimedCue[] = (parsed.segments ?? [])
-      .map((seg) => ({
-        startSeconds: Math.max(0, Math.min(chunkDuration, Number(seg.startSeconds ?? 0))),
-        endSeconds: Math.max(
-          0,
-          Math.min(
-            chunkDuration,
-            Number(seg.endSeconds ?? Number(seg.startSeconds ?? 0) + 20),
-          ),
-        ),
-        text: (seg.text ?? "").trim(),
-      }))
-      .filter((cue) => cue.text.length > 0);
 
     chunkOutputs.push({ chunkStart, cues });
 

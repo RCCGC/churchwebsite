@@ -7,7 +7,7 @@ import type {
   TimedCue,
   YouTubeVideoCandidate,
 } from "../types.js";
-import { clamp, classifyServiceType, formatSeconds } from "../utils/format.js";
+import { clamp, classifyServiceType, formatSeconds, sanitizeLogText } from "../utils/format.js";
 
 const VALID_SERVICE_TYPES = new Set<ServiceType>([
   "Sunday Service",
@@ -281,15 +281,22 @@ export async function refineSermonStartFromTranscript(options: {
   );
   if (openingCues.length === 0) return segmentation;
 
-  const buckets = buildMinuteBuckets(openingCues, 30);
-  if (buckets.length < 3) return segmentation;
+  // Preserve exact cue timestamps and full text when cues are already ~25-45s chunks;
+  // only bucket into 30s slices when given dense auto-captions (>45 cues in 20 minutes).
+  const timelineLines =
+    openingCues.length <= 45
+      ? openingCues.map((cue) => {
+          const ts = Math.max(0, Math.floor(cue.startSeconds));
+          const text = cue.text.replace(/\s+/g, " ").trim().split(" ").slice(0, 200).join(" ");
+          return `[${formatSeconds(ts)} | ${ts}s] ${text}`;
+        })
+      : buildMinuteBuckets(openingCues, 30).map(
+          (bucket) =>
+            `[${formatSeconds(bucket.startSeconds)} | ${bucket.startSeconds}s] ${bucket.text}`,
+        );
+  if (timelineLines.length < 3) return segmentation;
 
-  const timelineText = buckets
-    .map(
-      (bucket) =>
-        `[${formatSeconds(bucket.startSeconds)} | ${bucket.startSeconds}s] ${bucket.text}`,
-    )
-    .join("\n");
+  const timelineText = timelineLines.join("\n");
 
   const systemPrompt = [
     "You are an audio producer for RCCG Cornerstone Assembly Saskatoon.",
@@ -304,8 +311,9 @@ export async function refineSermonStartFromTranscript(options: {
     `Video title: ${video.title}`,
     `Current sermonStartSeconds: ${segmentation.sermonStartSeconds} (${formatSeconds(segmentation.sermonStartSeconds)})`,
     `Current sermonEndSeconds: ${segmentation.sermonEndSeconds} (${formatSeconds(segmentation.sermonEndSeconds)})`,
+    `Inspected window ends at: ${inspectEnd} (${formatSeconds(inspectEnd)})`,
     "",
-    "Opening 30-second transcript buckets (absolute timestamps in seconds):",
+    "Opening transcript entries (absolute timestamps in seconds):",
     timelineText,
     "",
     'Return JSON: {"hasPreSermonLeadIn": boolean, "refinedSermonStartSeconds": number | null, "rationale": string}',
@@ -317,25 +325,27 @@ export async function refineSermonStartFromTranscript(options: {
       userPrompt,
       temperature: 0,
     });
-    if (!raw.hasPreSermonLeadIn || !Number.isFinite(raw.refinedSermonStartSeconds)) {
-      return segmentation;
-    }
-
-    const refinedStart = Math.floor(raw.refinedSermonStartSeconds as number);
-    const minRemaining = Math.max(300, Math.floor(sermonDuration * 0.35));
     if (
-      refinedStart <= segmentation.sermonStartSeconds + 15 ||
-      refinedStart > segmentation.sermonEndSeconds - minRemaining
+      raw.hasPreSermonLeadIn !== true ||
+      typeof raw.refinedSermonStartSeconds !== "number" ||
+      !Number.isFinite(raw.refinedSermonStartSeconds)
     ) {
       return segmentation;
     }
 
-    const hasRemainingCues = cues.some(
-      (cue) => cue.endSeconds >= refinedStart && cue.startSeconds <= segmentation.sermonEndSeconds,
-    );
-    if (!hasRemainingCues) return segmentation;
+    const refinedStart = Math.floor(raw.refinedSermonStartSeconds);
+    const minRemaining = Math.max(300, Math.floor(sermonDuration * 0.35));
+    const maxAllowedStart = Math.min(inspectEnd, segmentation.sermonEndSeconds - minRemaining);
+    if (refinedStart <= segmentation.sermonStartSeconds + 15 || refinedStart > maxAllowedStart) {
+      return segmentation;
+    }
 
-    return {
+    const hasNearbyEvidence = openingCues.some(
+      (cue) => cue.endSeconds >= refinedStart - 60 && cue.startSeconds <= refinedStart + 60,
+    );
+    if (!hasNearbyEvidence) return segmentation;
+
+    const candidate: ServiceSegmentation = {
       ...segmentation,
       sermonStartSeconds: refinedStart,
       introEndSeconds: refinedStart,
@@ -344,15 +354,23 @@ export async function refineSermonStartFromTranscript(options: {
         ? `${segmentation.rationale} (Refined start to ${formatSeconds(refinedStart)}: ${raw.rationale.trim()})`
         : segmentation.rationale,
     };
-  } catch {
+
+    if (selectServiceCues(cues, candidate).sermonCues.length === 0) {
+      return segmentation;
+    }
+
+    return candidate;
+  } catch (error) {
+    const reason = sanitizeLogText(error instanceof Error ? error.message : String(error));
+    console.warn(`  Opening transcript start refinement failed (${reason}); keeping scan start.`);
     return segmentation;
   }
 }
 
 /**
- * When transcription hits the end of the YouTube recording before `sermonEndSeconds`,
- * clamps `sermonEndSeconds` to the last observed transcript cue so Sanity never stores
- * a duration extending past the video length.
+ * When Gemini transcription confirms the YouTube recording ended before `sermonEndSeconds`,
+ * clamps `sermonEndSeconds` to the highest observed cue end timestamp so Sanity does not
+ * store a duration extending past the confirmed media boundary.
  */
 export function clampSermonEndToObservedMedia(
   segmentation: ServiceSegmentation,
@@ -360,9 +378,13 @@ export function clampSermonEndToObservedMedia(
   endedEarly: boolean,
 ): ServiceSegmentation {
   if (!endedEarly || cues.length === 0) return segmentation;
-  const lastCueEnd = Math.ceil(cues.at(-1)?.endSeconds ?? 0);
+  const maxCueEnd = cues.reduce(
+    (max, cue) => (Number.isFinite(cue.endSeconds) ? Math.max(max, cue.endSeconds) : max),
+    0,
+  );
+  const lastCueEnd = Math.ceil(maxCueEnd);
   if (
-    lastCueEnd <= segmentation.sermonStartSeconds + 60 ||
+    lastCueEnd <= segmentation.sermonStartSeconds ||
     lastCueEnd >= segmentation.sermonEndSeconds
   ) {
     return segmentation;

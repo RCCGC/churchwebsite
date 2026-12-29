@@ -43,7 +43,7 @@ import type {
   TranscriptSource,
   VoiceMatchScore,
 } from "./types.js";
-import { DEFAULT_CHANNEL_ID, extractYoutubeId, sanitizeLogText } from "./utils/format.js";
+import { DEFAULT_CHANNEL_ID, extractYoutubeId, formatSeconds, sanitizeLogText } from "./utils/format.js";
 import {
   downloadAudioTrack,
   extractVoiceWavSlice,
@@ -52,6 +52,7 @@ import {
 } from "./youtube/audio-source.js";
 import { fetchYouTubeAutoCaptions } from "./youtube/captions.js";
 import {
+  describeYtDlpError,
   fetchChannelBackfillEntries,
   fetchChannelRssEntries,
   fetchVideoMetadata,
@@ -222,7 +223,7 @@ async function processSingleVideo(options: {
         cookiesFilePath,
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      const reason = describeYtDlpError(error);
       console.warn(
         `  yt-dlp audio download unavailable (${reason}); switching to Gemini native YouTube URL mode.`,
       );
@@ -351,16 +352,37 @@ async function processSingleVideo(options: {
           console.log(`Skipping ${youtubeId}: ${skipReason}`);
           return null;
         }
+        const endedEarly = truncationWarnings.length > 0;
         const clamped = clampSermonEndToObservedMedia(
           segmentation,
           sermonAndIntroCues,
-          truncationWarnings.length > 0,
+          endedEarly,
         );
         if (clamped.sermonEndSeconds !== segmentation.sermonEndSeconds) {
           console.log(
             `  Clamped sermon end to last transcribed media timestamp: ${segmentation.sermonEndSeconds}s -> ${clamped.sermonEndSeconds}s`,
           );
+          if (clamped.sermonEndSeconds - clamped.sermonStartSeconds <= 60) {
+            pipelineWarnings.push(
+              `Clamped sermon window is unusually short (${formatSeconds(clamped.sermonStartSeconds)}–${formatSeconds(clamped.sermonEndSeconds)}). Verify sermon bounds in Studio.`,
+            );
+          }
           segmentation = clamped;
+        } else if (usedCoarseVideoScan && !endedEarly && sermonAndIntroCues.length > 0) {
+          const maxCueEnd = Math.ceil(
+            sermonAndIntroCues.reduce(
+              (max, cue) => (Number.isFinite(cue.endSeconds) ? Math.max(max, cue.endSeconds) : max),
+              0,
+            ),
+          );
+          if (
+            maxCueEnd > segmentation.sermonStartSeconds &&
+            segmentation.sermonEndSeconds - maxCueEnd >= 120
+          ) {
+            pipelineWarnings.push(
+              `Transcript ends at ${formatSeconds(maxCueEnd)}, before the detected sermon end (${formatSeconds(segmentation.sermonEndSeconds)}). Verify the sermon end time in Studio.`,
+            );
+          }
         }
         pipelineWarnings.push(...truncationWarnings);
         transcriptSource = "gemini_youtube";
@@ -385,15 +407,22 @@ async function processSingleVideo(options: {
     }
 
     if (usedCoarseVideoScan && sermonAndIntroCues.length > 0) {
+      const previousStart = segmentation.sermonStartSeconds;
       const refined = await refineSermonStartFromTranscript({
         video,
         segmentation,
         cues: sermonAndIntroCues,
         llm: llms.fast,
       });
-      if (refined.sermonStartSeconds !== segmentation.sermonStartSeconds) {
+      if (refined.sermonStartSeconds !== previousStart) {
         console.log(
-          `  Refined sermon start from transcript: ${segmentation.sermonStartSeconds}s -> ${refined.sermonStartSeconds}s`,
+          `  Refined sermon start from transcript: ${previousStart}s -> ${refined.sermonStartSeconds}s`,
+        );
+        // Coarse Pass 1 speaker cues came from before the trimmed lead-in and may reflect
+        // a prayer/worship leader rather than the actual preacher.
+        nativeVisualPreacherCue = undefined;
+        pipelineWarnings.push(
+          `Sermon start was trimmed from ${formatSeconds(previousStart)} to ${formatSeconds(refined.sermonStartSeconds)} based on the opening transcript. Verify the start time in Studio.`,
         );
         segmentation = refined;
       }
