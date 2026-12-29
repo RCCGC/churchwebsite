@@ -3634,7 +3634,7 @@ html {
     }
 }
 
-@media (max-width: 780px) {
+@media (max-width: 819.98px) {
     .we-nav__lockup { display: none; }
     .we-nav__link { padding: .42rem .75rem; font-size: .76rem; }
     .we-nav__cta--desktop { padding: .5rem .9rem; font-size: .74rem; white-space: nowrap; }
