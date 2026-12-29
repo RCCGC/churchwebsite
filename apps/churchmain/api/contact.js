@@ -68,6 +68,8 @@ export default {
     }
 
     const lines = [
+      "New message from the Church website",
+      "",
       `Topic: ${topic}`,
       `Name: ${fullname}`,
       `Email: ${email}`,
@@ -78,7 +80,7 @@ export default {
     ].filter((line) => line !== null);
 
     const html = `
-      <p><strong>New message from the RCCG Cornerstone Assembly website</strong></p>
+      <p><strong>New message from the Church website</strong></p>
       <p>
         <strong>Topic:</strong> ${escapeHtml(topic)}<br />
         <strong>Name:</strong> ${escapeHtml(fullname)}<br />
@@ -89,7 +91,7 @@ export default {
     `.trim();
 
     const result = await deliverSubmission({
-      subject: `RCCG Cornerstone Assembly (${topic}) — ${fullname}`,
+      subject: `${topic} — ${fullname}`,
       replyTo: email,
       text: lines.join("\n"),
       html,

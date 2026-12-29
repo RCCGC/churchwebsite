@@ -11,6 +11,9 @@ const DEFAULT_TO_EMAIL = "connect@rccgcornerstonesk.ca";
 const NIGHTMAIL_API_URL = "https://nightmail.dev/v1/emails/send";
 const DEFAULT_FROM_EMAIL = "RCCG Cornerstone Assembly <alerts@rccgcornerstonesk.ca>";
 
+// Starts every subject. Both sites email the same inbox, so this shows which one a message came from.
+const SITE_LABEL = "Church website";
+
 export const EMAIL_MAX_LENGTH = 254;
 export const NOT_CONFIGURED_MESSAGE =
   "Online form delivery isn’t active right now. Please email connect@rccgcornerstonesk.ca directly.";
@@ -236,7 +239,7 @@ export async function deliverSubmission({ subject, replyTo, text, html }) {
         from: fromEmail,
         to: toEmail,
         replyTo: replyTo ? [replyTo] : undefined,
-        subject: stripControlChars(subject),
+        subject: `[${SITE_LABEL}] ${stripControlChars(subject)}`,
         text,
         html,
       }),

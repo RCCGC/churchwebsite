@@ -51,7 +51,8 @@ test("a message goes to the church inbox through Nightmail, with replies going t
   assert.equal(sent[0].body.from, "RCCG Cornerstone Assembly <alerts@rccgcornerstonesk.ca>");
   assert.equal(sent[0].body.to, "connect@rccgcornerstonesk.ca");
   assert.deepEqual(sent[0].body.replyTo, ["jane@example.com"]);
-  assert.match(sent[0].body.subject, /Planning a visit.*Jane Doe/);
+  assert.equal(sent[0].body.subject, "[Church website] Planning a visit — Jane Doe");
+  assert.match(sent[0].body.text, /^New message from the Church website\n/);
   assert.match(sent[0].body.text, /\(306\) 555-0123/);
   assert.match(sent[0].body.text, /Is there parking\?\nWe are a family of four\./);
 });
@@ -59,7 +60,7 @@ test("a message goes to the church inbox through Nightmail, with replies going t
 test("phone and topic are optional, and an unknown topic is not passed on", async () => {
   const plain = await post({ fullname: "Jane", email: "jane@example.com", message: "Hello" });
   assert.equal(plain.status, 200);
-  assert.match(plain.sent[0].body.text, /^Topic: General enquiry\n/);
+  assert.match(plain.sent[0].body.text, /^Topic: General enquiry$/m);
   assert.doesNotMatch(plain.sent[0].body.text, /Phone:/);
 
   const madeUp = await post({ ...submission, topic: "Buy now" });

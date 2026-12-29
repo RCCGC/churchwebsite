@@ -166,7 +166,7 @@ const topics = [
         };
 
         const mailtoFor = (payload: Record<string, string>) => {
-            const subject = `${payload.topic || "General enquiry"} — ${payload.fullname}`;
+            const subject = `[Church website] ${payload.topic || "General enquiry"} — ${payload.fullname}`;
             const body = [
                 `Name: ${payload.fullname}`,
                 `Email: ${payload.email}`,
