@@ -62,7 +62,7 @@ export default {
     `.trim();
 
     const result = await deliverSubmission({
-      subject: `Woman Excel update signup: ${email}`,
+      subject: `Update list signup: ${email}`,
       replyTo: email,
       text,
       html,
