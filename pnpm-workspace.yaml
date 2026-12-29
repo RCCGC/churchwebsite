@@ -17,7 +17,7 @@ catalog:
   sharp: ^0.35.6
   tailwindcss: ^4.3.5
   typescript: ^6.0.3
-  vite: ^8.4.5
+  vite: ^8.4.6
 
 catalogMode: prefer
 
