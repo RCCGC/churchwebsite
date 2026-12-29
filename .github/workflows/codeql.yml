@@ -24,6 +24,7 @@ on:
   schedule:
     # Weekly scan of both languages, to catch newly published rules.
     - cron: "17 9 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
