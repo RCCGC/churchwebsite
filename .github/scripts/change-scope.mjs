@@ -83,6 +83,7 @@ export function classify(files) {
     studio,
     sermons,
     functions: all,
+    newsletters: all,
     // TypeGen reads the Studio schema plus the queries in each site's scripts.
     typegen:
       studio ||
@@ -139,6 +140,7 @@ export function toOutputs(scope, { skipLabel = false } = {}) {
     typegen: String(scope.typegen),
     sermons: String(scope.sermons),
     functions: String(scope.functions),
+    newsletters: String(scope.newsletters),
     audit: String(scope.audit),
     scripts: String(scope.scripts),
     labels: scope.labels.join(" "),

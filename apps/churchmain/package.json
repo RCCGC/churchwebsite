@@ -13,7 +13,6 @@
     "@churchwebsite/newsletters": "workspace:*",
     "@churchwebsite/ui": "workspace:*",
     "@sanity/client": "catalog:",
-    "@sanity/image-url": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@vercel/analytics": "catalog:",
     "astro": "catalog:",
