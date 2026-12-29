@@ -20,7 +20,6 @@ Think of this file as good defaults and hard-won guardrails for working cleanly 
 3. **Exposing secrets or breaking public Sanity builds.** Never prefix API keys or write tokens with `PUBLIC_` or `SANITY_STUDIO_`. Sanity `qd5xjyx2/production` is intentionally public on Sanity's Free tier — production static builds do not require a read token.
 4. **Shipping uninspected photo crops or breaking archives.** Never commit photos without viewing them at desktop and mobile aspect ratios. Crop out empty chairs, room clutter, and awkward edges so faces stay clear. Keep `/conference/2025` archive assets intact unless explicitly asked to change them.
 5. **Upgrading TypeScript past `6.0.3` on Astro/Studio.** `apps/churchmain`, `apps/womanexcel`, and `apps/studio` stay pinned on `typescript@6.0.3` because `astro check` and Studio's ESLint stack do not support TypeScript 7 yet. Keep `ENABLE_EXPERIMENTAL_COREPACK=1` on Vercel projects so Vercel reads the `pnpm@12.30.1` lockfile.
-6. **Windows PowerShell quoting traps.** Avoid nested shell commands for file deletion (especially `PowerShell → cmd /c → rmdir`); use `Remove-Item -LiteralPath` with a single-quoted path or variable. Never use `\"` as a PowerShell quote escape, and never interpolate deletion paths into command strings another shell will parse.
 
 ## Hit every surface
 
