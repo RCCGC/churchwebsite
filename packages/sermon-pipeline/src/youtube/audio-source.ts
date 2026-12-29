@@ -108,6 +108,8 @@ export async function downloadAudioTrack(options: DownloadAudioOptions): Promise
   const url = `https://www.youtube.com/watch?v=${youtubeId}`;
   const outTemplate = path.join(audioDir, `${youtubeId}.%(ext)s`);
   const args = [
+    "--js-runtimes",
+    "node",
     "-f",
     "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
     "--no-playlist",

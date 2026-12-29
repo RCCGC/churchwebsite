@@ -28,11 +28,17 @@ import {
   setNotificationStatus,
   writeSermonDraft,
 } from "./sanity/client.js";
-import { segmentChurchLivestream, selectServiceCues } from "./segmentation/sermon-slicer.js";
+import {
+  clampSermonEndToObservedMedia,
+  refineSermonStartFromTranscript,
+  segmentChurchLivestream,
+  selectServiceCues,
+} from "./segmentation/sermon-slicer.js";
 import type {
   DirectoryPerson,
   DirectorySeries,
   PipelineDraftSummary,
+  ServiceSegmentation,
   TimedCue,
   TranscriptSource,
   VoiceMatchScore,
@@ -228,7 +234,8 @@ async function processSingleVideo(options: {
     }
 
     // Step 3: Slice full service into sermon + intro + contributor windows.
-    let segmentation;
+    let segmentation: ServiceSegmentation;
+    let usedCoarseVideoScan = false;
     let nativeVisualPreacherCue: string | undefined;
     let fullAsr: TranscriptionResult | undefined;
     // Captured before the native scan fills in an estimate, which is not a verified length.
@@ -239,6 +246,7 @@ async function processSingleVideo(options: {
     };
 
     if (!audioPath && captionCues.length === 0 && geminiApiKey) {
+      usedCoarseVideoScan = true;
       console.log("  Analyzing full YouTube livestream directly via Gemini native YouTube URL...");
       const nativeSeg = await segmentYouTubeVideoWithGemini({
         video,
@@ -343,6 +351,17 @@ async function processSingleVideo(options: {
           console.log(`Skipping ${youtubeId}: ${skipReason}`);
           return null;
         }
+        const clamped = clampSermonEndToObservedMedia(
+          segmentation,
+          sermonAndIntroCues,
+          truncationWarnings.length > 0,
+        );
+        if (clamped.sermonEndSeconds !== segmentation.sermonEndSeconds) {
+          console.log(
+            `  Clamped sermon end to last transcribed media timestamp: ${segmentation.sermonEndSeconds}s -> ${clamped.sermonEndSeconds}s`,
+          );
+          segmentation = clamped;
+        }
         pipelineWarnings.push(...truncationWarnings);
         transcriptSource = "gemini_youtube";
         console.log(`  Transcribed sermon via gemini_youtube: ${sermonAndIntroCues.length} cues`);
@@ -363,6 +382,21 @@ async function processSingleVideo(options: {
           cue.startSeconds <= segmentation.sermonEndSeconds,
       );
       transcriptSource = "youtube_captions_fallback";
+    }
+
+    if (usedCoarseVideoScan && sermonAndIntroCues.length > 0) {
+      const refined = await refineSermonStartFromTranscript({
+        video,
+        segmentation,
+        cues: sermonAndIntroCues,
+        llm: llms.fast,
+      });
+      if (refined.sermonStartSeconds !== segmentation.sermonStartSeconds) {
+        console.log(
+          `  Refined sermon start from transcript: ${segmentation.sermonStartSeconds}s -> ${refined.sermonStartSeconds}s`,
+        );
+        segmentation = refined;
+      }
     }
 
     const serviceCues = selectServiceCues(sermonAndIntroCues, segmentation);

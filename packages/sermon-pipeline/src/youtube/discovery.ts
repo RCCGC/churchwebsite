@@ -146,6 +146,8 @@ export async function fetchChannelBackfillEntries(
 
   for (const tabUrl of tabUrls) {
     const args = [
+      "--js-runtimes",
+      "node",
       "--flat-playlist",
       "--dump-json",
       "--extractor-args",
@@ -493,6 +495,8 @@ export async function fetchVideoMetadata(
   const url = `https://www.youtube.com/watch?v=${youtubeId}`;
 
   const args = [
+    "--js-runtimes",
+    "node",
     "--dump-single-json",
     "--no-playlist",
     "--no-warnings",

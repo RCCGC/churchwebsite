@@ -117,6 +117,8 @@ export async function fetchYouTubeAutoCaptions(
   const outTemplate = path.join(workDir, `${youtubeId}.%(ext)s`);
 
   const args = [
+    "--js-runtimes",
+    "node",
     "--skip-download",
     "--write-sub",
     "--write-auto-sub",
