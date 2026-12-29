@@ -3,9 +3,29 @@
   "private": "true",
   "type": "module",
   "engines": {
-    "node": ">=24.22.1 <25"
+    "node": "26.x"
   },
   "scripts": {
+    "blueprint:configure:churchmain": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs bash scripts/configure-churchmain-development-hook.sh",
+    "blueprint:configure:churchmain:windows": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs powershell -NoProfile -ExecutionPolicy Bypass -File scripts/configure-churchmain-development-hook.ps1",
+    "blueprint:configure:womanexcel": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs bash scripts/configure-womanexcel-development-hook.sh",
+    "blueprint:configure:womanexcel:windows": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs powershell -NoProfile -ExecutionPolicy Bypass -File scripts/configure-womanexcel-development-hook.ps1",
+    "blueprint:logs:development": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs bash scripts/watch-development-deploys.sh",
+    "blueprint:logs:development:windows": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs powershell -NoProfile -ExecutionPolicy Bypass -File scripts/watch-development-deploys.ps1",
+    "blueprint:watch:development:windows": "node --env-file-if-exists=.env.development scripts/run-with-development-env.mjs powershell -NoProfile -ExecutionPolicy Bypass -File scripts/watch-development-deploys.ps1",
+    "blueprint:plan": "node --env-file-if-exists=.env.development ./node_modules/sanity/bin/sanity blueprints plan",
+    "dev:studio": "pnpm --filter @churchwebsite/studio dev",
+    "d/s": "pnpm --filter @churchwebsite/studio dev",
+    "build:studio": "pnpm --filter @churchwebsite/studio build",
+    "b/s": "pnpm --filter @churchwebsite/studio build",
+    "deploy:studio": "pnpm --filter @churchwebsite/studio run deploy",
+    "dp/s": "pnpm --filter @churchwebsite/studio run deploy",
+    "schema:extract": "pnpm --filter @churchwebsite/studio schema:extract",
+    "s/e": "pnpm --filter @churchwebsite/studio schema:extract",
+    "typegen": "pnpm --filter @churchwebsite/studio typegen",
+    "t/g": "pnpm --filter @churchwebsite/studio typegen",
+    "typegen:check": "pnpm typegen && git diff --exit-code -- apps/churchmain/src/sanity.types.ts apps/womanexcel/src/sanity.types.ts",
+    "t/c": "pnpm typegen && git diff --exit-code -- apps/churchmain/src/sanity.types.ts apps/womanexcel/src/sanity.types.ts",
     "dev:churchmain": "pnpm --filter @churchwebsite/churchmain dev",
     "d/c": "pnpm --filter @churchwebsite/churchmain dev",
     "dev:womanexcel": "pnpm --filter @churchwebsite/womanexcel dev",
@@ -14,8 +34,17 @@
     "b/c": "pnpm --filter @churchwebsite/churchmain build",
     "build:womanexcel": "pnpm --filter @churchwebsite/womanexcel build",
     "b/w": "pnpm --filter @churchwebsite/womanexcel build",
+    "verify:routes": "node scripts/verify-static-routes.mjs",
+    "sermons:ingest": "pnpm --filter @churchwebsite/sermon-pipeline ingest",
+    "sermons:ingest:video": "pnpm --filter @churchwebsite/sermon-pipeline ingest:video",
+    "sermons:enroll-voices": "pnpm --filter @churchwebsite/sermon-pipeline enroll-voices",
+    "sermons:test": "pnpm --filter @churchwebsite/sermon-pipeline test",
     "build": "node --version && pnpm -r build",
     "b": "pnpm -r build"
   },
-  "packageManager": "pnpm@11.9.0+sha512.bd682d5d03fe525ef7c9fd6780c6884d1e756ac4c9c9fe00c538782824310dcf90e3ddc4f53835f06dfaebd5085e41855e0bcbb3b60de2ac5bbab89e5036f03b"
+  "devDependencies": {
+    "@sanity/blueprints": "0.41.2",
+    "sanity": "7.1.0"
+  },
+  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9"
 }

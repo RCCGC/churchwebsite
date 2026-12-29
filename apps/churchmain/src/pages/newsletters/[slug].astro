@@ -1,0 +1,100 @@
+---
+import Layout from "../../layouts/layout.astro";
+import PortableText from "../../components/newsletters/portable-text.astro";
+import ArrowIcon from "../../components/arrow-icon.astro";
+import {
+    getNewsletters,
+    isExternalNewsletterLink,
+    type Newsletter,
+} from "../../data/newsletters";
+
+export async function getStaticPaths() {
+    const newsletters = await getNewsletters();
+
+    return newsletters.map((newsletter) => ({
+        params: { slug: newsletter.slug },
+        props: { newsletter },
+    }));
+}
+
+interface Props {
+    newsletter: Newsletter;
+}
+
+const { newsletter } = Astro.props as Props;
+const formatDate = (date: Date) => new Intl.DateTimeFormat("en-CA", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+}).format(date);
+const isExternal = newsletter.relatedLink
+    ? isExternalNewsletterLink(newsletter.relatedLink.href)
+    : false;
+---
+
+<Layout title={`${newsletter.seo.title} | RCCG Cornerstone Assembly`} description={newsletter.seo.description}>
+    <article>
+        <header class="cs-page-hero">
+            <div class="cs-shell cs-page-hero__inner">
+                <nav class="cs-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span aria-hidden="true">›</span>
+                    <a href="/newsletters">Newsletters</a>
+                    <span aria-hidden="true">›</span>
+                    <span aria-current="page">{newsletter.issue ? `Issue ${String(newsletter.issue).padStart(2, "0")}` : "Edition"}</span>
+                </nav>
+
+                <div class="cs-two-col items-center pt-4">
+                    <div class="grid gap-4">
+                        <span class="cs-micro-tag cs-micro-tag--amber">
+                            <time datetime={newsletter.publishedAt.toISOString()}>{formatDate(newsletter.publishedAt)}</time>
+                        </span>
+                        <h1 class="cs-page-h1 newsletter-serif font-normal">{newsletter.title}</h1>
+                        <p class="cs-page-lead">{newsletter.excerpt}</p>
+                    </div>
+
+                    <div class="overflow-hidden rounded-3xl border border-white/15 bg-[#10231e] shadow-2xl">
+                        {newsletter.coverImage ? (
+                            <img src={newsletter.coverImage.url} alt={newsletter.coverImage.alt} width={newsletter.coverImage.width} height={newsletter.coverImage.height} class="block h-auto w-full object-cover" style={{ objectPosition: newsletter.coverImage.objectPosition }} />
+                        ) : (
+                            <div class="relative grid aspect-[4/3] place-items-center overflow-hidden p-8 text-center text-white">
+                                <div class="absolute -right-16 top-10 size-56 rounded-full border-[2rem] border-[#f5be58]/15"></div>
+                                <p class="newsletter-serif relative text-4xl leading-none md:text-5xl text-[#f5be58]">{newsletter.title}</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <section class="cs-page-band cs-page-band--white">
+            <div class="cs-shell">
+                <div class="mx-auto max-w-3xl">
+                    <div class="newsletter-prose">
+                        <PortableText value={newsletter.body} />
+                    </div>
+
+                    <div class="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-black/10 pt-8">
+                        <a class="cs-inline-arrow" href="/newsletters">
+                            <span>Back to all newsletters</span>
+                        </a>
+
+                        {newsletter.relatedLink && (
+                            <a
+                                class="cs-btn cs-btn--dark"
+                                href={newsletter.relatedLink.href}
+                                target={isExternal ? "_blank" : undefined}
+                                rel={isExternal ? "noopener noreferrer" : undefined}
+                                data-magnetic
+                            >
+                                <span>{newsletter.relatedLink.label}</span>
+                                {isExternal && <span class="cs-btn__arrow"><ArrowIcon /></span>}
+                            </a>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </section>
+    </article>
+</Layout>

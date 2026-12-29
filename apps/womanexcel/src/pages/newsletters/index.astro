@@ -1,0 +1,113 @@
+---
+import Layout from "../../layouts/layout.astro";
+import { getCoverSizes, getWomanExcelNewsletters, isExternalNewsletterLink } from "../../lib/newsletters";
+
+const newsletters = await getWomanExcelNewsletters();
+const [latest, ...archive] = newsletters;
+const formatMonth = (date: Date) => new Intl.DateTimeFormat("en-CA", { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
+const formatDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(date);
+---
+
+<Layout title="Newsletters">
+    <header class="we-masthead we-frame" data-animate>
+        <p>Cornerstone Excellent Women</p>
+        <span>Newsletters</span>
+        <p>Saskatoon, SK</p>
+    </header>
+
+    {latest ? (
+        <>
+            <section class="we-nl-latest we-frame" aria-labelledby="latest-newsletter-heading" data-spotlight>
+                <a href={`/newsletters/${latest.slug}/`} class="we-nl-latest__cover">
+                    <div class="we-nl-fallback"><span>{formatMonth(latest.publishedAt)}</span></div>
+                    {latest.coverImage && (
+                        <img
+                            src={latest.coverImage.url}
+                            srcset={latest.coverImage.srcSet}
+                            sizes={getCoverSizes(latest.coverImage, { collapseAt: 760, vw: 46, minHeight: 576, collapsedMinHeight: 480 })}
+                            alt={latest.coverImage.alt}
+                            width={latest.coverImage.width}
+                            height={latest.coverImage.height}
+                            style={{ objectPosition: latest.coverImage.objectPosition }}
+                            fetchpriority="high"
+                            decoding="async"
+                            data-image-with-fallback
+                        />
+                    )}
+                    <span class="we-nl-badge">{latest.issue ? `Issue ${String(latest.issue).padStart(2, "0")}` : "Latest edition"}</span>
+                </a>
+
+                <div class="we-nl-latest__copy" data-animate>
+                    <time datetime={latest.publishedAt.toISOString()}>{formatDate(latest.publishedAt)}</time>
+                    <h1 id="latest-newsletter-heading" class="we-display-h2">{latest.title}</h1>
+                    <p>{latest.excerpt}</p>
+                    <div class="we-nl-latest__actions">
+                        <a class="we-btn we-btn--plum" href={`/newsletters/${latest.slug}/`} data-magnetic>
+                            <span>Read this edition</span>
+                        </a>
+                        {latest.relatedLink && (
+                            <a
+                                class="we-line-link"
+                                href={latest.relatedLink.href}
+                                target={isExternalNewsletterLink(latest.relatedLink.href) ? "_blank" : undefined}
+                                rel={isExternalNewsletterLink(latest.relatedLink.href) ? "noopener noreferrer" : undefined}
+                            >
+                                {latest.relatedLink.label ?? "Related link"}
+                            </a>
+                        )}
+                    </div>
+                </div>
+            </section>
+
+            {archive.length > 0 && (
+                <section id="past-editions" class="we-nl-archive we-frame" aria-labelledby="past-editions-heading">
+                    <div class="we-shell">
+                        <div class="we-section-head we-section-head--light" data-animate>
+                            <h2 id="past-editions-heading" class="we-display-h2 we-display-h2--light">
+                                Past <em>editions.</em>
+                            </h2>
+                        </div>
+
+                        <ol class="we-nl-grid">
+                            {archive.map((entry, index) => (
+                                <li data-animate data-delay={String(Math.min(index, 5) * 60)}>
+                                    <a href={`/newsletters/${entry.slug}/`} class="we-nl-card" data-tilt>
+                                        <div class="we-nl-card__cover">
+                                            <div class="we-nl-fallback" aria-hidden="true"><span>{String(index + 1).padStart(2, "0")}</span></div>
+                                            {entry.coverImage && (
+                                                <img
+                                                    src={entry.coverImage.url}
+                                                    srcset={entry.coverImage.srcSet}
+                                                    sizes={getCoverSizes(entry.coverImage, { collapseAt: 760, vw: 30, aspectRatio: 4 / 5 })}
+                                                    alt={entry.coverImage.alt}
+                                                    width={entry.coverImage.width}
+                                                    height={entry.coverImage.height}
+                                                    style={{ objectPosition: entry.coverImage.objectPosition }}
+                                                    loading="lazy"
+                                                    decoding="async"
+                                                    data-image-with-fallback
+                                                />
+                                            )}
+                                            <span class="we-nl-badge">{entry.issue ? `Issue ${String(entry.issue).padStart(2, "0")}` : "Newsletter"}</span>
+                                        </div>
+                                        <div class="we-nl-card__copy">
+                                            <time datetime={entry.publishedAt.toISOString()}>{formatMonth(entry.publishedAt)}</time>
+                                            <h3>{entry.title}</h3>
+                                            <p>{entry.excerpt}</p>
+                                            <span>Read edition</span>
+                                        </div>
+                                    </a>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                </section>
+            )}
+        </>
+    ) : (
+        <section class="we-nl-empty we-frame" aria-labelledby="newsletter-empty-heading">
+            <h1 id="newsletter-empty-heading" class="we-display-h2">The next edition<br /><em>is on its way.</em></h1>
+            <p>Check back soon for a new newsletter from Cornerstone Excellent Women.</p>
+        </section>
+    )}
+</Layout>

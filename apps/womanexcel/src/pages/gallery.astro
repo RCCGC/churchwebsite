@@ -1,0 +1,57 @@
+---
+import Layout from "../layouts/layout.astro";
+import Album from "../components/gallery/album.astro";
+import { albums } from "../data/gallery";
+
+const tabs = [
+    { id: "all-albums", label: "All", count: albums.reduce((sum, album) => sum + album.items.length, 0) },
+    ...albums.map((album) => ({ id: album.id, label: album.label, count: album.items.length })),
+];
+---
+
+<Layout title="Gallery" description="Photos from Sisters Circle and the Woman Excel International Conference, sorted by album.">
+    <header class="we-masthead we-frame" data-animate>
+        <p>Cornerstone Excellent Women</p>
+        <h1>Gallery</h1>
+        <p>Saskatoon, SK</p>
+    </header>
+
+    <!-- Plain jump links without JavaScript; with it, each one shows only its album -->
+    <nav class="we-shell we-album-tabs" aria-label="Albums">
+        {tabs.map((tab, index) => (
+            <a href={`#${tab.id}`} class="we-album-tab" data-album-tab={tab.id} aria-current={index === 0 ? "true" : undefined}>
+                {tab.label}<span class="we-album-tab__count">{tab.count}</span>
+            </a>
+        ))}
+    </nav>
+
+    <div id="all-albums" class="we-albums">
+        {albums.map((album) => <Album album={album} />)}
+    </div>
+</Layout>
+
+<script>
+    const tabs = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-album-tab]"));
+    const albums = Array.from(document.querySelectorAll<HTMLElement>("[data-album]"));
+
+    // The address decides what shows, so /gallery#sisters-circle can be shared and Back works
+    const showAlbum = () => {
+        const chosen = albums.find((album) => `#${album.id}` === window.location.hash);
+        albums.forEach((album) => { album.hidden = Boolean(chosen) && album !== chosen; });
+        tabs.forEach((tab) => {
+            if (tab.dataset.albumTab === (chosen?.id ?? "all-albums")) tab.setAttribute("aria-current", "true");
+            else tab.removeAttribute("aria-current");
+        });
+        document.getElementById("all-albums")?.toggleAttribute("data-solo", Boolean(chosen));
+        return chosen;
+    };
+
+    tabs.forEach((tab) => tab.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault(); // stay put instead of jumping down the page
+        if (tab.hash !== window.location.hash) window.history.pushState(null, "", tab.hash);
+        showAlbum();
+    }));
+    window.addEventListener("popstate", showAlbum);
+    showAlbum()?.scrollIntoView({ behavior: "instant" });
+</script>

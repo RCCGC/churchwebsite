@@ -1,0 +1,12 @@
+---
+import Layout from "../../layouts/layout.astro";
+import DirectoryPage from "../../components/organizations/directory-page.astro";
+import { ministries } from "../../data/organizations";
+---
+
+<Layout
+    title="Ministries | RCCG Cornerstone Assembly"
+    description="Explore the ministries at RCCG Cornerstone Assembly in Saskatoon: Men of Valour, Cornerstone Excellent Women, Cornerstone Kingdom Kids, and David Generation (Youth)."
+>
+    <DirectoryPage kind="ministry" organizations={ministries} />
+</Layout>

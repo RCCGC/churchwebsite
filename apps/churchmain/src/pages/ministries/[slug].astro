@@ -1,0 +1,27 @@
+---
+import Layout from "../../layouts/layout.astro";
+import DetailPage from "../../components/organizations/detail-page.astro";
+import { getOrgVisual } from "../../components/organizations/org-visuals";
+import { ministries, type Organization } from "../../data/organizations";
+
+export function getStaticPaths() {
+    return ministries.map((organization) => ({
+        params: { slug: organization.slug },
+        props: { organization },
+    }));
+}
+
+interface Props {
+    organization: Organization;
+}
+
+const { organization } = Astro.props;
+const { eyebrow } = getOrgVisual(organization.slug, organization.name);
+---
+
+<Layout
+    title={`${eyebrow} | ${organization.name} | RCCG Cornerstone Assembly`}
+    description={organization.summary}
+>
+    <DetailPage organization={organization} />
+</Layout>

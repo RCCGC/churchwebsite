@@ -1,0 +1,25 @@
+---
+import Layout from "../../layouts/layout.astro";
+import DetailPage from "../../components/organizations/detail-page.astro";
+import { serviceUnits, type Organization } from "../../data/organizations";
+
+export function getStaticPaths() {
+    return serviceUnits.map((organization) => ({
+        params: { slug: organization.slug },
+        props: { organization },
+    }));
+}
+
+interface Props {
+    organization: Organization;
+}
+
+const { organization } = Astro.props;
+---
+
+<Layout
+    title={`${organization.name} | Service Units | RCCG Cornerstone Assembly`}
+    description={organization.summary}
+>
+    <DetailPage organization={organization} />
+</Layout>

@@ -1,26 +1,32 @@
 ---
-import { Quote, Slideshow } from "@churchwebsite/ui";
+import { Slideshow } from "@churchwebsite/ui";
+import HostLink from "../../host-link.astro";
 
-const slides = Array.from({ length: 10 }, (_, index) => ({
-    src: `/images/placeholds/photo-${index + 1}.jpg`,
-    alt: `Woman Excel conference highlight ${index + 1}`,
-}));
+const imageRoot = "/images/conference/2026";
+const slides = [
+    { src: `${imageRoot}/day-two-01.jpg`, alt: "Three women leading worship on stage at Woman Excel 2026", objectPosition: "center 30%" },
+    { src: `${imageRoot}/day-one-08.jpg`, alt: "A panel of women seated on stage at Woman Excel 2026", objectPosition: "center 35%" },
+    { src: `${imageRoot}/day-two-10.jpg`, alt: "Women praying together at Woman Excel 2026", objectPosition: "center 35%" },
+    { src: `${imageRoot}/day-one-05.jpg`, alt: "Attendees gathered around decorated tables on day one", objectPosition: "center 40%" },
+];
 ---
 
-<Slideshow
-    slides={slides}
-    label="Woman Excel conference highlights"
-    class="woman-excel-slideshow mt-6 mb-20 mx-4 2xl:mx-auto max-w-400 rounded-3xl"
->
-    <div class="absolute inset-0 bg-navy/20"></div>
+<Slideshow slides={slides} interval={6500} pauseControl label="Woman Excel 2026 highlights" class="we-hero we-hero--subpage we-community-carousel">
+    <div class="we-hero__scrim" aria-hidden="true"></div>
+    <canvas class="we-hero__motes" data-hero-motes aria-hidden="true"></canvas>
 
-    <div class="relative z-10 flex flex-col items-center mt-1.5 md:m-0 md:gap-6 pb-20 pt-10">
-        <p class="border-none rounded-xl bg-navy text-white text-[13px] px-3 py-1.5 mb-8.5 md:mb-5.5 font-sans">Theme for this year</p>
-        <img class="w-[85%] max-w-350" src="/images/the-word.svg" alt="The Word">
-        <Quote
-            quote="In the beginning was the Word, and the Word was with God, and the Word was God"
-            citation="John 1:1"
-            class="woman-excel-quote my-6 mx-8 md:m-0 max-w-[92%]"
-        />
+    <div class="we-hero__content">
+        <div class="we-hero__main">
+            <span class="we-tag we-tag--gold">Woman Excel International Conference · 2026</span>
+            <h1 class="we-conf-art-heading"><img class="we-conf-art" src="/images/the-word.svg" alt="The Word" /></h1>
+            <blockquote class="we-conf-quote">
+                <p>“In the beginning was the Word, and the Word was with God, and the Word was God”</p>
+                <cite>John 1:1</cite>
+            </blockquote>
+            <p class="we-conf-meta">May 9–10, 2026 · RCCG Cornerstone Assembly · 70-3904 Millar Avenue</p>
+        </div>
+        <div class="we-hero__aside">
+            <HostLink />
+        </div>
     </div>
 </Slideshow>

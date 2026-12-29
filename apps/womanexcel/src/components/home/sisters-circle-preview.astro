@@ -1,0 +1,22 @@
+---
+import TilePhoto from "../gallery/tile-photo.astro";
+import { sistersCirclePhotos } from "../../data/gallery";
+
+// One row on wide screens; the last one only shows on smaller screens, where it fills the gap
+const picks = ["02", "06", "03", "04"].map((n) => sistersCirclePhotos.find((photo) => photo.src.endsWith(`-${n}.jpg`))!);
+---
+
+<div class="we-circle-preview">
+    <div class="we-circle-preview__head" data-animate>
+        <h3>Moments from <em>Sisters Circle.</em></h3>
+        <a class="we-line-link" href="/gallery#sisters-circle">See all photos</a>
+    </div>
+
+    <a class="we-mosaic" href="/gallery#sisters-circle" data-animate data-delay="70">
+        {picks.map((photo) => (
+            <span class={`we-mosaic__item we-mosaic__item--${photo.shape}`}>
+                <span class="we-reel-cell"><TilePhoto photo={photo} /></span>
+            </span>
+        ))}
+    </a>
+</div>
