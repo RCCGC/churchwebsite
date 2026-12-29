@@ -1923,9 +1923,40 @@ test("YouTube transcription only stops early when the media really ended", async
       return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
     },
   });
-  assert.ok(firstChunkCues.length >= 1);
+  const firstChunkMaxEnd = Math.max(...firstChunkCues.map((c) => c.endSeconds));
+  assert.ok(firstChunkMaxEnd >= 1155 && firstChunkMaxEnd <= 1200, `expected recovered end near 1200s, got ${firstChunkMaxEnd}`);
   assert.equal(firstChunkOutcome.confirmedMediaEnd, true);
-  assert.ok((firstChunkOutcome.upperBoundSeconds ?? 0) >= 1200);
+  assert.ok(
+    (firstChunkOutcome.upperBoundSeconds ?? 0) >= 1200 &&
+      (firstChunkOutcome.upperBoundSeconds ?? 0) - firstChunkMaxEnd <= 45,
+  );
+
+  // Legitimate "must be less than video duration" wording still recovers cleanly.
+  for (const validBoundaryMsg of [
+    "endOffset must be less than the video duration",
+    "endOffset must be less than or equal to the video duration",
+  ]) {
+    const recoveredBoundary = await transcribeYouTubeRangeWithGemini({
+      youtubeUrl: sampleVideo.url,
+      rangeStartSeconds: 0,
+      rangeEndSeconds: 720,
+      speakerNames: [],
+      apiKey: "test",
+      retryDelayMs: 0,
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string } }> }>;
+        };
+        const meta = body.contents[0].parts[0].videoMetadata!;
+        const start = Number.parseInt(meta.startOffset ?? "0", 10);
+        const end = Number.parseInt(meta.endOffset ?? "0", 10);
+        if (end > 500) return new Response(validBoundaryMsg, { status: 400 });
+        const text = JSON.stringify({ segments: [{ startSeconds: 0, endSeconds: end - start, text: "Word." }] });
+        return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      },
+    });
+    assert.ok(Math.max(...recoveredBoundary.map((c) => c.endSeconds)) >= 460);
+  }
 
   // When a tail probe succeeds with silence (no cues), the warning distinguishes last cue vs probed media end.
   const silentTailWarnings: string[] = [];
@@ -1953,7 +1984,8 @@ test("YouTube transcription only stops early when the media really ended", async
   assert.match(silentTailWarnings[0], /1:21:00 \(probed media up to/);
 });
 
-test("segmentYouTubeVideoWithGemini recovers partial final scan window on unknown duration and propagates unrelated 400s", async () => {
+test("segmentYouTubeVideoWithGemini recovers partial final scan window on unknown duration and propagates unrelated 400s", async (t) => {
+  t.mock.method(console, "warn", () => {});
   const unknownDurVideo = { ...sampleVideo, durationSeconds: 0 };
   const scanned = await segmentYouTubeVideoWithGemini({
     video: unknownDurVideo,

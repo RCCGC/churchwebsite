@@ -258,7 +258,9 @@ async function processSingleVideo(options: {
       });
       const skipReason = getShortClipSkipReason({
         ...shortClipGate,
-        measuredDurationSeconds: nativeSeg.detectedDurationSeconds,
+        measuredDurationSeconds: nativeSeg.belowMinDuration
+          ? nativeSeg.detectedDurationSeconds
+          : undefined,
       });
       if (skipReason) {
         console.log(`Skipping ${youtubeId}: ${skipReason}`);
