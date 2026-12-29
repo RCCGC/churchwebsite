@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     if: >-
       github.repository == 'nosabecom/churchwebsite' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
     steps:
