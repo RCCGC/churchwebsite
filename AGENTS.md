@@ -29,7 +29,7 @@ The most common bug in this repo is fixing one spot and missing a duplicate refe
 - **Cross-page & cross-site copy:** Ministry names, schedules, emails, and photos often appear across homepage cards, ministry detail pages, directories, events, `layout.astro`, and sometimes both `churchmain` and `womanexcel`. Search the whole repo before wrapping up.
 - **Shared packages:** Reusable UI, Sanity helpers, and client utilities belong in `packages/`, not copy-pasted across both apps.
 - **Sanity schemas & queries:** Any schema or GROQ change must stay in sync with generated types (`pnpm typegen:check`) and account for both `development` and `production` datasets.
-- **Forms & delivery:** When touching contact/join/newsletter forms, check both the frontend UI and the serverless handler (`apps/womanexcel/api/`). A confirmation toast is not proof an email delivers.
+- **Forms & delivery:** When touching contact/join/newsletter forms, check both the frontend UI and the serverless handlers (`apps/churchmain/api/` and `apps/womanexcel/api/`, which share `packages/forms`). A confirmation toast is not proof an email delivers.
 - **Docs:** Most code edits do not need doc edits. Only update `docs/` when a real architectural rule, deployment flow, or secret requirement changes — rewrite or remove stale text rather than appending history.
 
 ## Verifying
@@ -49,6 +49,7 @@ Use **`pnpm` only** (`pnpm@12.30.1`, Node `26.x`). Never use `npm` or `yarn`.
 - `apps/womanexcel` — Cornerstone Excellent Women / Woman Excel (`womanexcel.com`), Astro 7 static site with Vercel serverless forms (`apps/womanexcel/api/`), siloed `/gallery`, and Sanity newsletters.
 - `apps/studio` — Shared Sanity Studio (`qd5xjyx2`, `development` and `production` datasets).
 - `packages/ui` — Shared UI components.
+- `packages/forms` — Shared form request guards, validation, and Nightmail delivery for both sites' `api/` handlers.
 - `packages/newsletters` — Shared Sanity client, image URL builders, and newsletter helpers.
 - `packages/sermon-pipeline` — Automated YouTube sermon ingestion, transcript extraction, and speaker voice attribution.
 - `functions/route-site-deploy` — Sanity Blueprint function routing deploy webhooks per site.

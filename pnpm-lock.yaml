@@ -245,6 +245,9 @@ importers:
 
   apps/churchmain:
     dependencies:
+      '@churchwebsite/forms':
+        specifier: workspace:*
+        version: link:../../packages/forms
       '@churchwebsite/newsletters':
         specifier: workspace:*
         version: link:../../packages/newsletters
@@ -328,6 +331,9 @@ importers:
 
   apps/womanexcel:
     dependencies:
+      '@churchwebsite/forms':
+        specifier: workspace:*
+        version: link:../../packages/forms
       '@churchwebsite/newsletters':
         specifier: workspace:*
         version: link:../../packages/newsletters
@@ -390,6 +396,8 @@ importers:
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
+
+  packages/forms: {}
 
   packages/newsletters:
     dependencies:
