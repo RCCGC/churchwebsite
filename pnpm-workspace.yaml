@@ -26,9 +26,10 @@ allowBuilds:
   sharp: true
 
 overrides:
-  js-yaml@>=3.0.0 <3.15.2: 3.15.2
+  js-yaml@>=3.0.0 <3.15.3: 3.15.3
   smol-toml@<1.9.0: ^1.9.1
-  minimatch@>=10.0.0 <11.0.8: ^11.0.21
+  minimatch@>=10.0.0 <11.0.8: ^11.0.25
+  ws@>=8.0.0 <8.23.4: ^8.23.4
   svgo>css-select: ^7.0.0
   svgo>css-what: ^8.1.0
   domutils@<4.1.0: ^4.1.0
