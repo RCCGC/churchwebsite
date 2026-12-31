@@ -84,11 +84,11 @@ export function classify(files) {
     sermons,
     functions: all,
     newsletters: all,
-    // TypeGen reads the Studio schema plus the queries in each site's scripts.
+    // Keep in step with the TypeGen paths in apps/studio/sanity.cli.ts.
     typegen:
       studio ||
       code.some((file) =>
-        /^apps\/(churchmain|womanexcel)\/src\/.*\.[jt]sx?$/.test(file),
+        /^apps\/(churchmain|womanexcel)\/src\/.*\.([jt]sx?|astro)$/.test(file),
       ),
     audit:
       all || code.some((file) => /(^|\/)package\.json$/.test(file)),
