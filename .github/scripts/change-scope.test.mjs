@@ -70,15 +70,17 @@ test("docs inside a workspace keep its label but build nothing", () => {
 });
 
 test("single-surface PRs run only their own checks", () => {
-  assert.deepEqual(runs("apps/churchmain/src/pages/index.astro"), ["churchmain"]);
+  assert.deepEqual(runs("apps/churchmain/src/styles/global.css"), ["churchmain"]);
   assert.deepEqual(runs("apps/womanexcel/public/images/a.jpg"), ["womanexcel"]);
   assert.deepEqual(runs("apps/studio/schemaTypes/index.ts"), ["studio", "typegen"]);
   assert.deepEqual(runs("packages/sermon-pipeline/src/cli.ts"), ["sermons"]);
 });
 
-test("site scripts can hold queries, so they check TypeGen", () => {
+test("site scripts and Astro files can hold queries, so they check TypeGen", () => {
   assert.deepEqual(runs("apps/churchmain/src/data/messages.ts"), ["churchmain", "typegen"]);
   assert.deepEqual(runs("apps/womanexcel/src/sanity.types.ts"), ["typegen", "womanexcel"]);
+  assert.deepEqual(runs("apps/churchmain/src/pages/index.astro"), ["churchmain", "typegen"]);
+  assert.deepEqual(runs("apps/womanexcel/src/pages/index.astro"), ["typegen", "womanexcel"]);
 });
 
 test("workspace manifests add the audit", () => {
