@@ -1,5 +1,4 @@
 import {
-  deliverSubmission,
   EMAIL_MAX_LENGTH,
   escapeHtml,
   findOverlongField,
@@ -9,7 +8,8 @@ import {
   NOT_CONFIGURED_MESSAGE,
   parseBody,
   stripControlChars,
-} from "./_delivery.js";
+} from "@churchwebsite/forms";
+import { deliverSubmission } from "./_delivery.js";
 
 const SUCCESS_MESSAGE =
   "Thanks! We’ve sent your email to our ministry team to add you to the update list.";

@@ -10,6 +10,7 @@
     "preview": "astro preview"
   },
   "dependencies": {
+    "@churchwebsite/forms": "workspace:*",
     "@churchwebsite/newsletters": "workspace:*",
     "@churchwebsite/ui": "workspace:*",
     "@sanity/client": "catalog:",

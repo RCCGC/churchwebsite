@@ -1,6 +1,5 @@
 import {
   cleanMultiline,
-  deliverSubmission,
   EMAIL_MAX_LENGTH,
   escapeHtml,
   findOverlongField,
@@ -10,7 +9,8 @@ import {
   NOT_CONFIGURED_MESSAGE,
   parseBody,
   stripControlChars,
-} from "./_delivery.js";
+} from "@churchwebsite/forms";
+import { deliverSubmission } from "./_delivery.js";
 
 // Keep these in step with the category choices in contactus.astro
 const ALLOWED_CATEGORIES = new Set([
