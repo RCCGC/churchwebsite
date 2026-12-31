@@ -1,6 +1,5 @@
 import {
   cleanMultiline,
-  deliverSubmission,
   EMAIL_MAX_LENGTH,
   escapeHtml,
   findOverlongField,
@@ -10,7 +9,8 @@ import {
   NOT_CONFIGURED_MESSAGE,
   parseBody,
   stripControlChars,
-} from "./_delivery.js";
+} from "@churchwebsite/forms";
+import { deliverSubmission } from "./_delivery.js";
 
 // Keep these in step with the category choices in contactus.astro
 const ALLOWED_CATEGORIES = new Set([
@@ -83,6 +83,8 @@ export default {
 
     const locationLine = [address, city, province, postalcode].filter(Boolean).join(", ");
     const lines = [
+      "New message from the Woman Excel website",
+      "",
       `Category: ${category}`,
       `Name: ${fullname}`,
       `Email: ${email}`,
@@ -94,8 +96,9 @@ export default {
     ].filter((line) => line !== null);
 
     const html = `
-      <p><strong>New ${escapeHtml(category)} from Cornerstone Excellent Women</strong></p>
+      <p><strong>New message from the Woman Excel website</strong></p>
       <p>
+        <strong>Category:</strong> ${escapeHtml(category)}<br />
         <strong>Name:</strong> ${escapeHtml(fullname)}<br />
         <strong>Email:</strong> ${escapeHtml(email)}<br />
         ${phone ? `<strong>Phone:</strong> ${escapeHtml(phone)}<br />` : ""}
@@ -105,7 +108,7 @@ export default {
     `.trim();
 
     const result = await deliverSubmission({
-      subject: `Cornerstone Excellent Women (${category}) — ${fullname}`,
+      subject: `${category} — ${fullname}`,
       replyTo: email,
       text: lines.join("\n"),
       html,

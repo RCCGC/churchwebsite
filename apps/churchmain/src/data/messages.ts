@@ -1,11 +1,11 @@
 import { memoizePromise, stripOuterQuoteMarks } from "@churchwebsite/newsletters";
 import { defineQuery } from "groq";
 
-import { CHURCH_MAIN_SITE, getChurchMainSanityClient } from "./sanity";
+import { CHURCH_MAIN_SITE, getChurchMainSanityClient } from "./sanity.ts";
 import {
   getSanityImageDimensions,
   getSanityImageUrl,
-} from "./sanity-image";
+} from "./sanity-image.ts";
 import type { CHURCH_MAIN_SERMONS_QUERY_RESULT } from "../sanity.types";
 
 const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
@@ -322,7 +322,7 @@ async function loadMessages(): Promise<Message[]> {
   }
 }
 
-const getCachedMessages = import.meta.env.DEV
+const getCachedMessages = import.meta.env?.DEV
   ? loadMessages
   : memoizePromise(loadMessages);
 

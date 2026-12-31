@@ -7,7 +7,7 @@ import type {
   TimedCue,
   YouTubeVideoCandidate,
 } from "../types.js";
-import { clamp, classifyServiceType, formatSeconds } from "../utils/format.js";
+import { clamp, classifyServiceType, formatSeconds, sanitizeLogText } from "../utils/format.js";
 
 const VALID_SERVICE_TYPES = new Set<ServiceType>([
   "Sunday Service",
@@ -248,4 +248,148 @@ export async function segmentChurchLivestream(options: {
   });
 
   return validateSegmentationBounds(raw, effectiveDuration, fallbackServiceType);
+}
+
+interface RawStartRefinementResponse {
+  hasPreSermonLeadIn?: boolean;
+  refinedSermonStartSeconds?: number | null;
+  rationale?: string;
+}
+
+/**
+ * Refines `sermonStartSeconds` using the actual verbatim transcript when Pass 1 relied on
+ * a coarse low-FPS video scan. Trims any pre-sermon intercessory prayers, Sunday hymns,
+ * worship songs, or announcements that leaked into the start of the sermon slice so visual
+ * verification, voice sampling, and editorial extraction all anchor on the real sermon.
+ */
+export async function refineSermonStartFromTranscript(options: {
+  video: YouTubeVideoCandidate;
+  segmentation: ServiceSegmentation;
+  cues: readonly TimedCue[];
+  llm: LlmProvider;
+}): Promise<ServiceSegmentation> {
+  const { video, segmentation, cues, llm } = options;
+  const sermonDuration = segmentation.sermonEndSeconds - segmentation.sermonStartSeconds;
+  if (sermonDuration < 600 || cues.length === 0) return segmentation;
+
+  const inspectEnd = Math.min(
+    segmentation.sermonEndSeconds - 300,
+    segmentation.sermonStartSeconds + 1200,
+  );
+  const openingCues = cues.filter(
+    (cue) => cue.endSeconds >= segmentation.sermonStartSeconds && cue.startSeconds <= inspectEnd,
+  );
+  if (openingCues.length === 0) return segmentation;
+
+  // Preserve exact cue timestamps and full text for normal 25-45s transcription segments
+  // (~48 cues over 20 minutes); only bucket if a caller passes much denser caption lines.
+  const timelineLines =
+    openingCues.length <= 80
+      ? openingCues.map((cue) => {
+          const ts = Math.max(0, Math.floor(cue.startSeconds));
+          const text = cue.text.replace(/\s+/g, " ").trim().split(" ").slice(0, 200).join(" ");
+          return `[${formatSeconds(ts)} | ${ts}s] ${text}`;
+        })
+      : buildMinuteBuckets(openingCues, 30).map(
+          (bucket) =>
+            `[${formatSeconds(bucket.startSeconds)} | ${bucket.startSeconds}s] ${bucket.text}`,
+        );
+  if (timelineLines.length < 3) return segmentation;
+
+  const timelineText = timelineLines.join("\n");
+
+  const systemPrompt = [
+    "You are an audio producer for RCCG Cornerstone Assembly Saskatoon.",
+    "You are inspecting the opening minutes of a sermon transcript slice that was cut from a coarse video scan.",
+    "Sometimes the slice starts too early and includes pre-sermon intercessory/opening prayer points led by another minister, a congregational Sunday hymn, worship/choir singing, announcements, or offering before the main preacher takes the pulpit.",
+    "Determine whether the slice starts cleanly with the main preacher or contains pre-sermon lead-in that should be trimmed.",
+    "If the main preacher starts their own brief opening prayer right after a hymn/intro and then immediately transitions into preaching, start right when the main preacher begins speaking (NOT mid-sermon).",
+    "Return ONLY valid JSON.",
+  ].join(" ");
+
+  const userPrompt = [
+    `Video title: ${video.title}`,
+    `Current sermonStartSeconds: ${segmentation.sermonStartSeconds} (${formatSeconds(segmentation.sermonStartSeconds)})`,
+    `Current sermonEndSeconds: ${segmentation.sermonEndSeconds} (${formatSeconds(segmentation.sermonEndSeconds)})`,
+    `Inspected window ends at: ${inspectEnd} (${formatSeconds(inspectEnd)})`,
+    "",
+    "Opening transcript entries (absolute timestamps in seconds):",
+    timelineText,
+    "",
+    'Return JSON: {"hasPreSermonLeadIn": boolean, "refinedSermonStartSeconds": number | null, "rationale": string}',
+  ].join("\n");
+
+  try {
+    const raw = await llm.generateJson<RawStartRefinementResponse>({
+      systemPrompt,
+      userPrompt,
+      temperature: 0,
+    });
+    if (
+      raw.hasPreSermonLeadIn !== true ||
+      typeof raw.refinedSermonStartSeconds !== "number" ||
+      !Number.isFinite(raw.refinedSermonStartSeconds)
+    ) {
+      return segmentation;
+    }
+
+    const refinedStart = Math.floor(raw.refinedSermonStartSeconds);
+    const minRemaining = Math.max(300, Math.floor(sermonDuration * 0.35));
+    const maxAllowedStart = Math.min(inspectEnd, segmentation.sermonEndSeconds - minRemaining);
+    if (refinedStart <= segmentation.sermonStartSeconds + 15 || refinedStart > maxAllowedStart) {
+      return segmentation;
+    }
+
+    const hasNearbyEvidence = openingCues.some(
+      (cue) => cue.endSeconds >= refinedStart - 60 && cue.startSeconds <= refinedStart + 60,
+    );
+    if (!hasNearbyEvidence) return segmentation;
+
+    const rationaleNote =
+      typeof raw.rationale === "string" ? raw.rationale.trim() : "";
+    const candidate: ServiceSegmentation = {
+      ...segmentation,
+      sermonStartSeconds: refinedStart,
+      introEndSeconds: refinedStart,
+      introStartSeconds: Math.max(0, refinedStart - 180),
+      rationale: rationaleNote
+        ? `${segmentation.rationale} (Refined start to ${formatSeconds(refinedStart)}: ${rationaleNote})`
+        : segmentation.rationale,
+    };
+
+    if (selectServiceCues(cues, candidate).sermonCues.length === 0) {
+      return segmentation;
+    }
+
+    return candidate;
+  } catch (error) {
+    const reason = sanitizeLogText(error instanceof Error ? error.message : String(error));
+    console.warn(`  Opening transcript start refinement failed (${reason}); keeping scan start.`);
+    return segmentation;
+  }
+}
+
+/**
+ * When Gemini transcription confirms the YouTube recording ended before `sermonEndSeconds`,
+ * clamps `sermonEndSeconds` to the highest observed cue end timestamp so Sanity does not
+ * store a duration extending past the confirmed media boundary.
+ */
+export function clampSermonEndToObservedMedia(
+  segmentation: ServiceSegmentation,
+  cues: readonly TimedCue[],
+  endedEarly: boolean,
+): ServiceSegmentation {
+  if (!endedEarly || cues.length === 0) return segmentation;
+  const maxCueEnd = cues.reduce(
+    (max, cue) => (Number.isFinite(cue.endSeconds) ? Math.max(max, cue.endSeconds) : max),
+    0,
+  );
+  const lastCueEnd = Math.ceil(maxCueEnd);
+  if (
+    lastCueEnd <= segmentation.sermonStartSeconds ||
+    lastCueEnd >= segmentation.sermonEndSeconds
+  ) {
+    return segmentation;
+  }
+  return { ...segmentation, sermonEndSeconds: lastCueEnd };
 }

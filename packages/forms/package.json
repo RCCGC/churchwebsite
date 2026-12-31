@@ -1,0 +1,11 @@
+{
+  "name": "@churchwebsite/forms",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": "26.x"
+  }
+}

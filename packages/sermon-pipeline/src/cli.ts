@@ -28,16 +28,22 @@ import {
   setNotificationStatus,
   writeSermonDraft,
 } from "./sanity/client.js";
-import { segmentChurchLivestream, selectServiceCues } from "./segmentation/sermon-slicer.js";
+import {
+  clampSermonEndToObservedMedia,
+  refineSermonStartFromTranscript,
+  segmentChurchLivestream,
+  selectServiceCues,
+} from "./segmentation/sermon-slicer.js";
 import type {
   DirectoryPerson,
   DirectorySeries,
   PipelineDraftSummary,
+  ServiceSegmentation,
   TimedCue,
   TranscriptSource,
   VoiceMatchScore,
 } from "./types.js";
-import { DEFAULT_CHANNEL_ID, extractYoutubeId, sanitizeLogText } from "./utils/format.js";
+import { DEFAULT_CHANNEL_ID, extractYoutubeId, formatSeconds, sanitizeLogText } from "./utils/format.js";
 import {
   downloadAudioTrack,
   extractVoiceWavSlice,
@@ -46,6 +52,7 @@ import {
 } from "./youtube/audio-source.js";
 import { fetchYouTubeAutoCaptions } from "./youtube/captions.js";
 import {
+  describeYtDlpError,
   fetchChannelBackfillEntries,
   fetchChannelRssEntries,
   fetchVideoMetadata,
@@ -216,7 +223,7 @@ async function processSingleVideo(options: {
         cookiesFilePath,
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      const reason = describeYtDlpError(error);
       console.warn(
         `  yt-dlp audio download unavailable (${reason}); switching to Gemini native YouTube URL mode.`,
       );
@@ -228,7 +235,8 @@ async function processSingleVideo(options: {
     }
 
     // Step 3: Slice full service into sermon + intro + contributor windows.
-    let segmentation;
+    let segmentation: ServiceSegmentation;
+    let usedCoarseVideoScan = false;
     let nativeVisualPreacherCue: string | undefined;
     let fullAsr: TranscriptionResult | undefined;
     // Captured before the native scan fills in an estimate, which is not a verified length.
@@ -239,6 +247,7 @@ async function processSingleVideo(options: {
     };
 
     if (!audioPath && captionCues.length === 0 && geminiApiKey) {
+      usedCoarseVideoScan = true;
       console.log("  Analyzing full YouTube livestream directly via Gemini native YouTube URL...");
       const nativeSeg = await segmentYouTubeVideoWithGemini({
         video,
@@ -335,13 +344,45 @@ async function processSingleVideo(options: {
           knownDurationSeconds: verifiedDurationSeconds,
           warnings: truncationWarnings,
         });
+        const endedEarly = truncationWarnings.length > 0;
         const skipReason = getShortClipSkipReason({
           ...shortClipGate,
-          transcript: { endedEarly: truncationWarnings.length > 0, cues: sermonAndIntroCues },
+          transcript: { endedEarly, cues: sermonAndIntroCues },
         });
         if (skipReason) {
           console.log(`Skipping ${youtubeId}: ${skipReason}`);
           return null;
+        }
+        const clamped = clampSermonEndToObservedMedia(
+          segmentation,
+          sermonAndIntroCues,
+          endedEarly,
+        );
+        if (clamped.sermonEndSeconds !== segmentation.sermonEndSeconds) {
+          console.log(
+            `  Clamped sermon end to last transcribed media timestamp: ${segmentation.sermonEndSeconds}s -> ${clamped.sermonEndSeconds}s`,
+          );
+          if (clamped.sermonEndSeconds - clamped.sermonStartSeconds <= 60) {
+            pipelineWarnings.push(
+              `Clamped sermon window is unusually short (${formatSeconds(clamped.sermonStartSeconds)}–${formatSeconds(clamped.sermonEndSeconds)}). Verify sermon bounds in Studio.`,
+            );
+          }
+          segmentation = clamped;
+        } else if (usedCoarseVideoScan && !endedEarly && sermonAndIntroCues.length > 0) {
+          const maxCueEnd = Math.ceil(
+            sermonAndIntroCues.reduce(
+              (max, cue) => (Number.isFinite(cue.endSeconds) ? Math.max(max, cue.endSeconds) : max),
+              0,
+            ),
+          );
+          if (
+            maxCueEnd > segmentation.sermonStartSeconds &&
+            segmentation.sermonEndSeconds - maxCueEnd >= 120
+          ) {
+            pipelineWarnings.push(
+              `Transcript ends at ${formatSeconds(maxCueEnd)}, before the detected sermon end (${formatSeconds(segmentation.sermonEndSeconds)}). Verify the sermon end time in Studio.`,
+            );
+          }
         }
         pipelineWarnings.push(...truncationWarnings);
         transcriptSource = "gemini_youtube";
@@ -363,6 +404,28 @@ async function processSingleVideo(options: {
           cue.startSeconds <= segmentation.sermonEndSeconds,
       );
       transcriptSource = "youtube_captions_fallback";
+    }
+
+    if (usedCoarseVideoScan && sermonAndIntroCues.length > 0) {
+      const previousStart = segmentation.sermonStartSeconds;
+      const refined = await refineSermonStartFromTranscript({
+        video,
+        segmentation,
+        cues: sermonAndIntroCues,
+        llm: llms.fast,
+      });
+      if (refined.sermonStartSeconds !== previousStart) {
+        console.log(
+          `  Refined sermon start from transcript: ${previousStart}s -> ${refined.sermonStartSeconds}s`,
+        );
+        // Coarse Pass 1 speaker cues came from before the trimmed lead-in and may reflect
+        // a prayer/worship leader rather than the actual preacher.
+        nativeVisualPreacherCue = undefined;
+        pipelineWarnings.push(
+          `Sermon start was trimmed from ${formatSeconds(previousStart)} to ${formatSeconds(refined.sermonStartSeconds)} based on the opening transcript. Verify the start time in Studio.`,
+        );
+        segmentation = refined;
+      }
     }
 
     const serviceCues = selectServiceCues(sermonAndIntroCues, segmentation);

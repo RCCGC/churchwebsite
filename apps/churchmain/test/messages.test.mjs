@@ -1,20 +1,7 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { test } from "node:test";
 
-// Use Vite's SSR transform, as Astro does. All fixtures are local.
-const server = await createServer({
-  root: fileURLToPath(new URL("../", import.meta.url)),
-  configFile: false,
-  envDir: false,
-  server: { middlewareMode: true, watch: null, ws: false },
-});
-after(() => server.close());
-
-const { normalizeSanitySermon } = await server.ssrLoadModule(
-  "/src/data/messages.ts",
-);
+import { normalizeSanitySermon } from "../src/data/messages.ts";
 
 const normalizeQuote = (quote) =>
   normalizeSanitySermon({

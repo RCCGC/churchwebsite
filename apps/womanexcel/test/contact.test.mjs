@@ -71,7 +71,8 @@ test("a contact message goes to the church inbox through Nightmail", async () =>
   assert.equal(sent[0].body.from, "Cornerstone Excellent Women <alerts@rccgcornerstonesk.ca>");
   assert.equal(sent[0].body.to, "connect@rccgcornerstonesk.ca");
   assert.deepEqual(sent[0].body.replyTo, ["jane@example.com"]);
-  assert.match(sent[0].body.subject, /Prayer Meeting/);
+  assert.equal(sent[0].body.subject, "[Woman Excel] Prayer Meeting — Jane Doe");
+  assert.match(sent[0].body.text, /^New message from the Woman Excel website\n/);
   assert.match(sent[0].body.text, /\(306\) 555-0123/);
 });
 
@@ -88,6 +89,7 @@ test("Prayer Meeting needs a phone number and other choices do not", async () =>
 test("the sign-up form uses the same delivery", async () => {
   const { status, sent } = await post(newsletter, { email: "jane@example.com" });
   assert.equal(status, 200);
+  assert.equal(sent[0].body.subject, "[Woman Excel] Update list signup: jane@example.com");
   assert.equal(sent[0].body.to, "connect@rccgcornerstonesk.ca");
   assert.deepEqual(sent[0].body.replyTo, ["jane@example.com"]);
 });
