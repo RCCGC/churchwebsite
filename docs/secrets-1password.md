@@ -1,6 +1,6 @@
 # Centralizing Secrets with 1Password Environments
 
-All shared configuration and credentials for `nosabecom/churchwebsite` live in **4 dedicated 1Password Environments** so local development and GitHub Actions share a single source of truth with zero plaintext `.env` files on disk.
+All shared configuration and credentials for `RCCGC/churchwebsite` live in **4 dedicated 1Password Environments** so local development and GitHub Actions share a single source of truth with zero plaintext `.env` files on disk.
 
 ## Security Guardrail: Scoped Read-Only Service Account
 
@@ -16,6 +16,17 @@ Never grant a CI Service Account access to your personal 1Password vaults. Scope
 | **`womanexcel dev`** | `4yqiglfrnvkorvwt5llwmgwo74` | `development` | `PUBLIC_SANITY_PROJECT_ID`, `PUBLIC_SANITY_DATASET=development`, `PUBLIC_SANITY_NEWSLETTERS_ENABLED=true` |
 
 Concealed secrets (`GEMINI_API_KEY`, `SANITY_API_WRITE_TOKEN`, `NIGHTMAIL_API_KEY`, `SERMON_ALERT_EMAIL_TO`) are marked concealed in 1Password and automatically redacted by `op run` in terminal and CI output.
+
+### Website forms on Vercel
+
+The contact forms run as Vercel functions, and Vercel does not read 1Password. `NIGHTMAIL_API_KEY` has to be added by hand (Production and Preview) to each Vercel project that has a form:
+
+| Vercel project | Form code | 1Password Environment to copy from |
+| :--- | :--- | :--- |
+| `womanexcel` | `apps/womanexcel/api/` | `Womanexcel prod` |
+| `churchwebsite` | `apps/churchmain/api/` | `Womanexcel prod` |
+
+Use the send-only key limited to `rccgcornerstonesk.ca`. Redeploy after adding it. Until then the form shows a message with a link to email the church instead.
 
 ## 2. How GitHub Actions Uses 1Password Environments
 

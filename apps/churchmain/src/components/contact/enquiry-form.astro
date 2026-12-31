@@ -1,0 +1,232 @@
+---
+import ArrowIcon from "../arrow-icon.astro";
+import { CHURCH_LINKS } from "../../data/church-links";
+
+// Keep the values in step with ALLOWED_TOPICS in api/contact.js.
+// `about` lets a link pick the topic, for example /contact?about=joining
+const topics = [
+    { value: "General question", about: "general" },
+    { value: "Planning a visit", about: "visit" },
+    { value: "Joining a ministry or team", about: "joining" },
+    { value: "Pastoral care", about: "care" },
+    { value: "Events and programs", about: "events" },
+] as const;
+---
+
+<form
+    method="POST"
+    action="/api/contact"
+    class="cs-enquiry"
+    aria-labelledby="enquiry-heading"
+    data-enquiry-form
+    data-church-email={CHURCH_LINKS.email}
+>
+    <input type="text" name="website" tabindex="-1" autocomplete="off" class="sr-only" aria-hidden="true" />
+
+    <h2 class="cs-enquiry__title cs-enquiry__wide" id="enquiry-heading">Send us a message</h2>
+
+    <noscript>
+        <p class="cs-enquiry__wide m-0">
+            This form needs JavaScript. Please email <a class="underline" href={`mailto:${CHURCH_LINKS.email}`}>{CHURCH_LINKS.email}</a> instead.
+        </p>
+    </noscript>
+
+    <div class="cs-field cs-enquiry__wide">
+        <label class="cs-label" for="enquiry-name">Full name</label>
+        <input
+            class="cs-input"
+            id="enquiry-name"
+            name="fullname"
+            type="text"
+            maxlength="140"
+            autocomplete="name"
+            required
+            data-missing="Please enter your name."
+        />
+        <p class="cs-field__error" id="enquiry-name-error" hidden></p>
+    </div>
+
+    <div class="cs-field">
+        <label class="cs-label" for="enquiry-email">Email</label>
+        <input
+            class="cs-input"
+            id="enquiry-email"
+            name="email"
+            type="email"
+            maxlength="254"
+            pattern="[^\s@]+@[^\s@]+\.[^\s@]{2,}"
+            autocomplete="email"
+            required
+            data-missing="Please enter your email so we can reply."
+            data-invalid="Please enter a valid email address, like name@example.com."
+        />
+        <p class="cs-field__error" id="enquiry-email-error" hidden></p>
+    </div>
+
+    <div class="cs-field">
+        <label class="cs-label" for="enquiry-phone">Phone <span>(optional)</span></label>
+        <input class="cs-input" id="enquiry-phone" name="phone" type="tel" maxlength="40" autocomplete="tel" />
+    </div>
+
+    <div class="cs-field cs-enquiry__wide">
+        <label class="cs-label" for="enquiry-topic">What is it about? <span>(optional)</span></label>
+        <select class="cs-input" id="enquiry-topic" name="topic">
+            <option value="">Choose a topic</option>
+            {topics.map((topic) => <option value={topic.value} data-about={topic.about}>{topic.value}</option>)}
+        </select>
+    </div>
+
+    <div class="cs-field cs-enquiry__wide">
+        <label class="cs-label" for="enquiry-message">Your message</label>
+        <textarea
+            class="cs-input"
+            id="enquiry-message"
+            name="message"
+            rows="6"
+            maxlength="4000"
+            required
+            data-missing="Please enter your message."
+        ></textarea>
+        <p class="cs-field__error" id="enquiry-message-error" hidden></p>
+    </div>
+
+    <button type="submit" class="cs-btn cs-btn--dark cs-enquiry__submit" data-magnetic>
+        <span data-submit-label>Send message</span>
+        <span class="cs-btn__arrow"><ArrowIcon /></span>
+    </button>
+
+    <p class="cs-form-status cs-enquiry__wide" role="status" aria-live="polite" data-enquiry-status></p>
+</form>
+
+<script>
+    type Field = HTMLInputElement | HTMLTextAreaElement;
+
+    const form = document.querySelector<HTMLFormElement>("[data-enquiry-form]");
+    const status = form?.querySelector<HTMLElement>("[data-enquiry-status]");
+    const submitBtn = form?.querySelector<HTMLButtonElement>("button[type='submit']");
+    const submitLabel = form?.querySelector<HTMLElement>("[data-submit-label]");
+
+    if (form && status && submitBtn && submitLabel) {
+        const churchEmail = form.dataset.churchEmail ?? "";
+        const fields = [...form.querySelectorAll<Field>("[data-missing]")];
+        let sending = false;
+
+        // Our own messages replace the browser's pop-up bubbles
+        form.noValidate = true;
+
+        const about = new URLSearchParams(window.location.search).get("about");
+        const topicChoice = [...form.querySelectorAll<HTMLOptionElement>("option[data-about]")].find(
+            (option) => option.dataset.about === about,
+        );
+        if (topicChoice) topicChoice.selected = true;
+
+        const checkField = (field: Field) => {
+            let error = "";
+            if (!field.value.trim()) error = field.dataset.missing ?? "";
+            else if (!field.validity.valid) error = field.dataset.invalid ?? field.validationMessage;
+
+            const output = document.getElementById(`${field.id}-error`);
+            if (output) {
+                output.textContent = error;
+                output.hidden = !error;
+            }
+            if (error) {
+                field.setAttribute("aria-invalid", "true");
+                field.setAttribute("aria-describedby", `${field.id}-error`);
+            } else {
+                field.removeAttribute("aria-invalid");
+                field.removeAttribute("aria-describedby");
+            }
+            return !error;
+        };
+
+        // Once a field is marked wrong, clear the mark as soon as it is fixed
+        fields.forEach((field) => {
+            field.addEventListener("input", () => {
+                if (field.hasAttribute("aria-invalid")) checkField(field);
+            });
+        });
+
+        const clearStatus = () => {
+            status.textContent = "";
+            status.classList.remove("is-visible", "is-error");
+        };
+
+        const showStatus = (text: string, mailtoHref?: string) => {
+            status.textContent = text;
+            status.classList.add("is-visible");
+            status.classList.toggle("is-error", Boolean(mailtoHref));
+            if (mailtoHref) {
+                const link = document.createElement("a");
+                link.href = mailtoHref;
+                link.textContent = "Open in your email app";
+                status.append(" ", link);
+            }
+            status.scrollIntoView({ block: "nearest" });
+        };
+
+        const mailtoFor = (payload: Record<string, string>) => {
+            const subject = `[Church website] ${payload.topic || "General enquiry"} — ${payload.fullname}`;
+            const body = [
+                `Name: ${payload.fullname}`,
+                `Email: ${payload.email}`,
+                ...(payload.phone ? [`Phone: ${payload.phone}`] : []),
+                "",
+                payload.message,
+            ].join("\n");
+            return `mailto:${churchEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        };
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (sending) return;
+            clearStatus();
+
+            const invalid = fields.filter((field) => !checkField(field));
+            if (invalid.length > 0) {
+                invalid[0].focus();
+                return;
+            }
+
+            const payload: Record<string, string> = {};
+            new FormData(form).forEach((value, key) => {
+                payload[key] = typeof value === "string" ? value.trim() : "";
+            });
+
+            // aria-disabled instead of disabled, so keyboard focus stays on the button
+            sending = true;
+            submitBtn.setAttribute("aria-disabled", "true");
+            submitLabel.textContent = "Sending…";
+
+            try {
+                const response = await fetch("/api/contact", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Accept: "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                // A copy of the site without the API answers with an HTML page, not JSON
+                const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
+                const data = isJson ? await response.json().catch(() => null) : null;
+
+                if (response.ok && data?.ok) {
+                    form.reset();
+                    showStatus(data.message || "Thank you! Your message has been sent to the Cornerstone team.");
+                } else {
+                    showStatus(
+                        data?.error || `Online form delivery isn’t active right now. Please email ${churchEmail} directly.`,
+                        mailtoFor(payload),
+                    );
+                }
+            } catch {
+                showStatus(
+                    `We couldn’t reach the server. Please try again or email ${churchEmail} directly.`,
+                    mailtoFor(payload),
+                );
+            } finally {
+                sending = false;
+                submitBtn.removeAttribute("aria-disabled");
+                submitLabel.textContent = "Send message";
+            }
+        });
+    }
+</script>

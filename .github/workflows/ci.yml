@@ -1,7 +1,11 @@
 name: Build verification
 
+# `build` is a required check, so this workflow must always run and report.
+# Never add `paths-ignore` here or an `if:` on the job: the first leaves PRs
+# waiting forever, and the second counts as a pass even over a failed build.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches:
       - main
@@ -9,9 +13,10 @@ on:
 permissions:
   contents: read
 
+# Each push to main checks only its own changes, so none may be cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PUBLIC_SANITY_PROJECT_ID: ${{ vars.SANITY_PROJECT_ID }}
@@ -26,30 +31,82 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Work out what changed
+        id: scope
+        run: node .github/scripts/change-scope.mjs < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Explain what this run covers
+        env:
+          RUN: ${{ steps.scope.outputs.run }}
+          SKIP_REASON: ${{ steps.scope.outputs.skip_reason }}
+          BUILD_FILTERS: ${{ steps.scope.outputs.build_filters }}
+          TYPEGEN: ${{ steps.scope.outputs.typegen }}
+          AUDIT: ${{ steps.scope.outputs.audit }}
+        run: |
+          if [ "$RUN" = "true" ]; then
+            {
+              echo "### Targeted verification"
+              echo "- Workspaces: \`${BUILD_FILTERS//--filter @churchwebsite\//}\`"
+              echo "- Sanity type check: $TYPEGEN"
+              echo "- Dependency audit: $AUDIT"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Build verification skipped"
+              echo "$SKIP_REASON No dependencies were installed and nothing was built."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Test the CI scripts
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.scripts == 'true'
+        run: node --test .github/scripts/*.test.mjs
 
       - name: Install pnpm
+        if: steps.scope.outputs.run == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.30.1
           standalone: false
 
       - name: Set up Node.js
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Verify generated Sanity types
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.typegen == 'true'
         run: pnpm typegen:check
 
-      - name: Build all workspaces
-        run: pnpm build
+      # One pnpm call builds the selected workspaces side by side.
+      - name: Build changed workspaces
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.build_filters != ''
+        run: pnpm ${{ steps.scope.outputs.build_filters }} build
+
+      - name: Test the shared newsletters package
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.newsletters == 'true'
+        run: pnpm newsletters:test
+
+      - name: Test the sermon pipeline
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.sermons == 'true'
+        run: pnpm sermons:test
+
+      - name: Test the deploy-routing function
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.functions == 'true'
+        run: pnpm --filter @churchwebsite/route-site-deploy test
 
       - name: Verify generated routes and internal links
-        run: pnpm verify:routes
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.route_sites != ''
+        run: pnpm verify:routes ${{ steps.scope.outputs.route_sites }}
 
       - name: Audit dependencies
-        run: pnpm audit --ignore GHSA-vfj7-8cjw-p6xm
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.audit == 'true'
+        run: pnpm audit

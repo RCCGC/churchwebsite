@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { access, readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { albums, sistersCirclePhotos } from "../src/data/gallery.ts";
+import { albums, conference2026DayOne, conference2026DayTwo, sistersCirclePhotos } from "../src/data/gallery.ts";
 import { extractYouTubeVideoId } from "../src/data/youtube.ts";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -33,6 +33,12 @@ test("every Sisters Circle photo in the folder is in the album, with no holes in
     }
     assert.equal(filled % columns, 0, `last row at ${columns} columns`);
   }
+});
+
+test("every Woman Excel 2026 photo in the folder is in the album", async () => {
+  const onDisk = (await readdir(new URL("../public/images/conference/2026/", import.meta.url))).filter((f) => /^day-(one|two)-.+\.jpg$/.test(f)).sort();
+  const inAlbum = [...conference2026DayOne, ...conference2026DayTwo].map((photo) => photo.src.split("/").pop()).sort();
+  assert.deepEqual(inAlbum, onDisk);
 });
 
 test("links into the gallery point at a real album", async () => {

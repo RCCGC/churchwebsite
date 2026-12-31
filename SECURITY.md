@@ -13,8 +13,9 @@ as of 2026-12-23. Exceptions are not declarations that the packages are safe.
 Security overrides in `pnpm-workspace.yaml` force patched transitive versions
 where an upstream package pins a vulnerable release:
 
-- `js-yaml` 3.15.2 and `smol-toml` ^1.9.1 for `@vercel/frameworks` (Sanity CLI).
-- `minimatch` ^11.0.21 for `@oclif/core` 4.x (Sanity CLI).
+- `js-yaml` 3.15.3 and `smol-toml` ^1.9.1 for `@vercel/frameworks` (Sanity CLI).
+- `minimatch` ^11.0.25 for `@oclif/core` 4.x (Sanity CLI).
+- `ws` ^8.23.4 for `@module-federation/dts-plugin` 2.x (Sanity CLI).
 - `css-select` ^7, `css-what` ^8.1 and `domutils` ^4.1 for `svgo` 4.1 (Astro).
 
 Remove each override once the upstream package ships a patched dependency
