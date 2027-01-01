@@ -170,16 +170,10 @@ export async function segmentYouTubeVideoWithGemini(options: {
     DEFAULT_GEMINI_YOUTUBE_SCAN_MODEL;
   const synthModel =
     options.model || process.env.GEMINI_YOUTUBE_MODEL?.trim() || DEFAULT_GEMINI_YOUTUBE_MODEL;
-  const directorySummary = options.people
-    .map((p) => {
-      const aliases = [...new Set([...p.aliases, ...p.learnedAliases])];
-      const cues = p.speakingCues.slice(0, 3).join("; ");
-      return `- ${p.displayName} (${p.role || "Minister"}${aliases.length ? `; aliases: ${aliases.join(", ")}` : ""}${cues ? `; cues: ${cues}` : ""})`;
-    })
-    .join("\n");
+  const directoryNames = options.people.map((p) => p.displayName).join(", ");
 
   const knownDuration = options.video.durationSeconds > 0 ? options.video.durationSeconds : 0;
-  const maxScanDuration = knownDuration || 14400; // Scan up to 4h dynamically if duration metadata is hidden.
+  const maxScanDuration = knownDuration || 21600; // Crossover Night and conferences run past 4h.
   const windowSize = 1800; // 30-minute windows stay well within Gemini's video context cap.
 
   const scanSchema = {
@@ -214,10 +208,9 @@ export async function segmentYouTubeVideoWithGemini(options: {
     const scanPrompt = [
       `You are scanning a ${end - start}-second slice (${formatSeconds(start)} to ${formatSeconds(end)}) of a church service livestream from RCCG Cornerstone Assembly Saskatoon.`,
       `Video title: ${options.video.title}`,
-      `Known Cornerstone People & Speakers:\n${directorySummary || "(empty)"}`,
       "List the major service segments inside this slice (e.g., countdown_banner, sunday_school, opening_prayer, intercessory_prayer, praise_worship, sunday_hymn, choir_ministration, announcements, offering, testimonies, sermon_intro, main_sermon, seminar_workshop, altar_call, benediction).",
       "Distinguish early Sunday School teaching (usually in the first hour before Praise & Worship / Offering / Announcements) as 'sunday_school', pre-sermon intercessory/opening prayer sessions (even when scripture verses are read to lead prayer points) as 'intercessory_prayer', congregational hymns as 'sunday_hymn', post-sermon health/marriage/Total Man workshops or Q&A panels as 'seminar_workshop', and the main Sunday/service preaching (typically after worship/prayers/hymn and matching the video title theme) as 'main_sermon'.",
-      "For each segment, report startSeconds and endSeconds RELATIVE to this slice (0 to slice length), any explicitly introduced speaker/leader name (ONLY set speakerName when that person's name is explicitly spoken on mic, shown on screen, or clearly announced—NEVER guess a directory name from appearance, outfit, or usual role, and NEVER label someone as speakerName just because the preacher thanked or honored them), and a brief 1-sentence summary (no unescaped quotes).",
+      "For each segment, report startSeconds and endSeconds RELATIVE to this slice (0 to slice length), any explicitly introduced speaker/leader name (ONLY set speakerName when that person's name is explicitly spoken on mic, shown on screen, or clearly announced—NEVER guess a name from appearance, outfit, or usual role, and NEVER label someone as speakerName just because the preacher thanked or honored them), and a brief 1-sentence summary (no unescaped quotes).",
       "If the video ended before this slice or ends partway through, stop at the actual end of the video (or return an empty sections list if past the end).",
     ].join("\n");
 
@@ -314,7 +307,7 @@ export async function segmentYouTubeVideoWithGemini(options: {
                 `Video title: ${options.video.title}`,
                 `Service date: ${options.video.publishedAt}`,
                 `Total duration: ${totalDuration}s (${formatSeconds(totalDuration)})`,
-                `Known People & Speakers:\n${directorySummary || "(empty)"}`,
+                `Directory spellings (ONLY for correcting the spelling of a name already present in the timeline below): ${directoryNames || "(empty)"}`,
                 "",
                 "Scanned full-service timeline:",
                 timelineEntries.join("\n") || "(empty)",
@@ -372,7 +365,13 @@ export async function segmentYouTubeVideoWithGemini(options: {
   const segmentation = validateSegmentationBounds(raw, totalDuration, fallbackServiceType);
 
   return {
-    segmentation,
+    segmentation: {
+      ...segmentation,
+      contributorWindows: segmentation.contributorWindows.map((window) => ({
+        ...window,
+        unverifiedText: true,
+      })),
+    },
     detectedDurationSeconds: totalDuration,
     detectedPreacherName: raw.detectedPreacherName?.trim() || undefined,
     preacherEvidence: raw.preacherVisualOrIntroEvidence?.trim() || undefined,
@@ -414,9 +413,9 @@ export function selectVisualVerificationWindow(
 
 /**
  * Visually verifies the primary preacher against reference portraits stored in Sanity's
- * People & Speakers directory (`person.photo`). Sends up to 24 small (384px) portrait
- * images alongside a short 90-second slice firmly inside the main sermon so Gemini can
- * directly compare faces even when yt-dlp audio is unavailable on CI runners.
+ * People & Speakers directory (`person.photo`). Sends up to 24 sized (512px square or up to
+ * 1280px full-frame) portrait images alongside a short 90-second slice firmly inside the main
+ * sermon so Gemini can directly compare faces even when yt-dlp audio is unavailable on CI runners.
  */
 export async function verifyPreacherVisuallyWithGemini(options: {
   youtubeUrl: string;
@@ -452,11 +451,9 @@ export async function verifyPreacherVisuallyWithGemini(options: {
   const loadedPortraits: Array<{ person: DirectoryPerson; mimeType: string; base64: string }> = [];
   for (const person of candidates) {
     try {
-      const baseUrl = person.photoUrl!;
-      if (new URL(baseUrl).hostname !== "cdn.sanity.io") throw new Error("not a Sanity CDN image");
-      const sep = baseUrl.includes("?") ? "&" : "?";
-      const thumbUrl = `${baseUrl}${sep}w=384&h=384&fit=crop&fm=jpg`;
-      const imgRes = await fetchWithRetry(thumbUrl, {}, { ...retryOptions, timeoutMs: 20_000 });
+      const photoUrl = person.photoUrl!;
+      if (new URL(photoUrl).hostname !== "cdn.sanity.io") throw new Error("not a Sanity CDN image");
+      const imgRes = await fetchWithRetry(photoUrl, {}, { ...retryOptions, timeoutMs: 20_000 });
       if (!imgRes.ok) throw new Error(`HTTP ${imgRes.status}`);
       const mimeType = imgRes.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
       const bytes = Buffer.from(await imgRes.arrayBuffer());
@@ -495,7 +492,7 @@ export async function verifyPreacherVisuallyWithGemini(options: {
     videoMetadata: {
       startOffset: `${Math.floor(clipStart)}s`,
       endOffset: `${Math.ceil(clipEnd)}s`,
-      fps: 0.1,
+      fps: 0.2,
     },
   });
 
@@ -506,9 +503,9 @@ export async function verifyPreacherVisuallyWithGemini(options: {
       "BE VERY STRICT: Decide only by comparing individual facial features (face shape, eyes, nose, mouth, jawline, hairline, facial hair) with one specific reference portrait. Ignore clothing, hats/headwear, glasses, general resemblance, demographics, role, or who usually preaches. Only return verdict='MATCHED' with a personId when those facial features clearly match that portrait; when in doubt or if the face is too distant/obscured, return 'UNCLEAR'.",
       "Verdict options:",
       "- 'MATCHED': The preacher at the pulpit clearly matches one of the Reference Portraits above (set matchedPersonId to that exact personId).",
-      "- 'OTHER_SPEAKER': A real single preacher/teacher is clearly visible at the pulpit/lectern, and they are DEFINITELY NOT any of the Reference Portraits above (set matchedPersonId to null and describe their appearance briefly).",
+      "- 'OTHER_SPEAKER': Requires a clear, close or medium, unobstructed view of the preacher's face that unmistakably rules out EVERY Reference Portrait above (set matchedPersonId to null and describe their appearance briefly).",
       "- 'NON_SERMON': The slice shows choir/worship singing, children's drama/panel, or an empty stage/slides rather than a sermon preacher (set matchedPersonId to null).",
-      "- 'UNCLEAR': Camera only shows audience/slides or speaker is too blurry/obscured to verify (set matchedPersonId to null).",
+      "- 'UNCLEAR': Camera only shows audience/slides, or the preacher's face is blurry, obscured, small, angled, or low-detail. A distant wide or full-body stage shot is ALWAYS 'UNCLEAR', never 'OTHER_SPEAKER' (set matchedPersonId to null).",
       "Return valid JSON only.",
     ].join("\n"),
   });
@@ -541,7 +538,8 @@ export async function verifyPreacherVisuallyWithGemini(options: {
         generationConfig: {
           temperature: 0,
           responseMimeType: "application/json",
-          mediaResolution: "MEDIA_RESOLUTION_MEDIUM",
+          // For video frames Gemini 3 treats MEDIUM the same as LOW; only HIGH adds facial detail.
+          mediaResolution: "MEDIA_RESOLUTION_HIGH",
           ...(model.includes("lite") ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
           responseSchema: schema,
           maxOutputTokens: 1024,

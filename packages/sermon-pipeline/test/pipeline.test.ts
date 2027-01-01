@@ -45,6 +45,7 @@ import {
   writeStepSummary,
 } from "../src/notify/reviewer-notifier.js";
 import {
+  buildPortraitUrl,
   buildStudioDocumentUrl,
   fetchPeopleDirectory,
   resolveUniqueSlug,
@@ -402,6 +403,7 @@ function createFakeSanity(initial: StoredDoc[] = []) {
   };
 
   const client = {
+    config: () => ({ projectId: "qd5xjyx2", dataset: "production" }),
     async fetch(query: string, params: Record<string, any> = {}) {
       const all = [...docs.values()];
       if (query.includes("$voiceprintIds")) {
@@ -996,10 +998,10 @@ test("verifyPreacherVisuallyWithGemini fetches Sanity portraits and validates ma
   });
 
   assert.equal(fetchedUrls.length, 3);
-  assert.match(fetchedUrls[0], /reuben\.jpg\?w=384&h=384&fit=crop&fm=jpg$/);
-  assert.match(fetchedUrls[1], /toyin\.jpg\?w=384&h=384&fit=crop&fm=jpg$/);
+  assert.deepEqual(fetchedUrls.slice(0, 2), peopleWithPhotos.map((p) => p.photoUrl));
   assert.match(geminiPayload, /inlineData/);
-  assert.match(geminiPayload, /MEDIA_RESOLUTION_MEDIUM/);
+  assert.match(geminiPayload, /MEDIA_RESOLUTION_HIGH/);
+  assert.match(geminiPayload, /full-body stage shot is ALWAYS 'UNCLEAR', never 'OTHER_SPEAKER'/);
   assert.equal(matched?.verdict, "MATCHED");
   assert.equal(matched?.matchedPersonId, "person-toyin");
   assert.deepEqual(matched?.checkedPersonIds, ["person-reuben", "person-toyin"]);
@@ -1042,6 +1044,56 @@ test("verifyPreacherVisuallyWithGemini fetches Sanity portraits and validates ma
   });
   assert.equal(hallucinated?.verdict, "UNCLEAR");
   assert.equal(hallucinated?.matchedPersonId, undefined);
+});
+
+test("portraits keep the full frame unless an editor set a crop or focal point", async () => {
+  const asset = { _ref: "image-abc123-1920x1080-jpg" };
+  const base = "https://cdn.sanity.io/images/qd5xjyx2/production/abc123-1920x1080.jpg";
+  const config = { projectId: "qd5xjyx2", dataset: "production" };
+  const noCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+  const params = (photo: Parameters<typeof buildPortraitUrl>[0]) =>
+    Object.fromEntries(new URL(buildPortraitUrl(photo, config)!).searchParams);
+
+  const { client } = createFakeSanity([
+    { _id: "person-a", _type: "person", name: "A", photo: { asset } },
+    { _id: "person-b", _type: "person", name: "B", photo: null },
+  ]);
+  const [withPhoto, withoutPhoto] = await fetchPeopleDirectory(client);
+  assert.ok(withPhoto.photoUrl?.startsWith(`${base}?`));
+  assert.equal(withoutPhoto.photoUrl, undefined);
+
+  const fullFrame = { w: "1280", fit: "max", fm: "jpg" };
+  assert.deepEqual(params({ asset }), fullFrame);
+  const untouched = params({ asset, crop: noCrop, hotspot: { x: 0.5, y: 0.5, width: 1, height: 1 } });
+  assert.equal(untouched.h, undefined);
+  assert.equal(untouched.fit, "max");
+
+  assert.deepEqual(params({ asset, crop: { ...noCrop, left: 0.5 } }), {
+    w: "960",
+    fit: "max",
+    fm: "jpg",
+    rect: "960,0,960,1080",
+  });
+
+  // Studio shrinks the default hotspot to match a crop; that is not an intentional focal point.
+  const croppedWithDefaultHotspot = params({
+    asset,
+    crop: { top: 0.1, bottom: 0.1, left: 0, right: 0 },
+    hotspot: { x: 0.5, y: 0.5, width: 1, height: 0.8 },
+  });
+  assert.equal(croppedWithDefaultHotspot.h, undefined);
+  assert.equal(croppedWithDefaultHotspot.fit, "max");
+
+  // Malformed hotspots must not trigger unintended square center-cropping.
+  const malformedHotspot = params({
+    asset,
+    hotspot: { x: Number.NaN, y: 0.5, width: 0.3, height: 0.3 },
+  });
+  assert.deepEqual(malformedHotspot, fullFrame);
+
+  // A minister on the far right: the square must sit on them, not on the middle of the photo.
+  const focused = params({ asset, hotspot: { x: 0.85, y: 0.4, width: 0.2, height: 0.4 } });
+  assert.deepEqual(focused, { rect: "840,0,1080,1080", w: "512", h: "512", fit: "crop", fm: "jpg" });
 });
 
 test("reads voiceprints from private documents and never writes them to the public person", async () => {
@@ -1433,7 +1485,7 @@ test("portrait checks prioritize preachers within the 24-image limit, sample mid
     contents: Array<{ parts: Array<{ videoMetadata?: { startOffset?: string; endOffset?: string; fps?: number } }> }>;
   };
   const videoMeta = parsedPayload.contents[0].parts.find((part) => part.videoMetadata)?.videoMetadata;
-  assert.deepEqual(videoMeta, { startOffset: "4739s", endOffset: "4829s", fps: 0.1 });
+  assert.deepEqual(videoMeta, { startOffset: "4739s", endOffset: "4829s", fps: 0.2 });
   assert.equal(result, undefined);
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Visual speaker verification failed: HTTP 429/);
 
@@ -1978,6 +2030,11 @@ test("an unknown-length clip is measured, skipped without synthesis, and never d
     assert.deepEqual(glitched.calls, { scan: 7, synthesis: 1 });
   }
 
+  // Regression: the 4:36:52 Crossover Night service was cut off at a 4h ceiling.
+  const crossover = await scan(16612);
+  assert.equal(crossover.detectedDurationSeconds, 16612);
+  assert.deepEqual(crossover.calls, { scan: 12, synthesis: 1 });
+
   assert.equal(getShortClipSkipReason({ ...gate, measuredDurationSeconds: 900 }), undefined);
 
   // Second chance: the scan overestimated, but transcription ran off the end of the media.
@@ -1991,6 +2048,54 @@ test("an unknown-length clip is measured, skipped without synthesis, and never d
   assert.match(afterTranscript(true) ?? "", /media ended before minimum/);
   assert.equal(afterTranscript(true, 900), undefined);
   assert.equal(afterTranscript(false, 79), undefined);
+});
+
+test("names guessed by the coarse video scan never become contributors without a voice match", async () => {
+  const prompts: string[] = [];
+  const { segmentation } = await segmentYouTubeVideoWithGemini({
+    video: { ...sampleVideo, durationSeconds: 1800 },
+    people: samplePeople,
+    apiKey: "test",
+    fetchImpl: async (_input, init) => {
+      const { parts } = JSON.parse(String(init?.body)).contents[0];
+      prompts.push(parts.at(-1).text);
+      const reply = parts[0].fileData
+        ? { sections: [{ startSeconds: 0, endSeconds: 1800, kind: "main_sermon", summary: "" }] }
+        : {
+            sermonStartSeconds: 600,
+            sermonEndSeconds: 1800,
+            contributorWindows: [
+              { role: "Worship Lead", startSeconds: 60, endSeconds: 300, textSnippet: "Minister Sarah Okafor" },
+            ],
+          };
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] });
+    },
+  });
+
+  const [scanPrompt, synthesisPrompt] = prompts;
+  assert.doesNotMatch(scanPrompt, /Okafor/);
+  assert.match(synthesisPrompt, /ONLY for correcting the spelling.*Minister Sarah Okafor/);
+  assert.doesNotMatch(synthesisPrompt, /welcoming first-time visitors/);
+
+  const contributors = async (similarity?: number) => {
+    const result = await attributeSpeakersAndContributors({
+      video: sampleVideo,
+      people: samplePeople,
+      introCues: [],
+      sermonOpeningCues: [],
+      primaryVoiceMatches: [],
+      contributorWindows: segmentation.contributorWindows,
+      contributorVoiceMatches: new Map(
+        similarity === undefined
+          ? []
+          : [[0, [{ personId: "person-sarah", displayName: "Minister Sarah Okafor", similarity }]]],
+      ),
+    });
+    return result.contributors.map((c) => c.personId);
+  };
+  assert.deepEqual(await contributors(), []);
+  assert.deepEqual(await contributors(0.5), []); // A guessed name must not prop up a weak voice match.
+  assert.deepEqual(await contributors(0.8), ["person-sarah"]);
 });
 
 test("a scheduled livestream is aged from its start time, not its creation time", async () => {

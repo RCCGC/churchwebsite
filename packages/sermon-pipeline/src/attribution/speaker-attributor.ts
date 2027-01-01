@@ -436,7 +436,7 @@ export async function attributeSpeakersAndContributors(
 
   contributorWindows.forEach((window, index) => {
     const voiceCandidates = contributorVoiceMatches?.get(index) ?? [];
-    const textCandidates = matchPeopleByText(window.textSnippet, people);
+    const textCandidates = window.unverifiedText ? [] : matchPeopleByText(window.textSnippet, people);
 
     const bestVoice = voiceCandidates[0];
     const bestText = textCandidates[0];
