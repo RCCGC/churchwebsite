@@ -1,3 +1,7 @@
+import {
+  createSanityImageHelpers,
+  type SanityImageSource,
+} from "@churchwebsite/newsletters/sanity-image";
 import { createClient, type SanityClient } from "@sanity/client";
 
 import type {
@@ -97,7 +101,7 @@ interface RawSanityPerson {
     endSeconds?: number;
     note?: string;
   }>;
-  photoUrl?: string;
+  photo?: SanityImageSource | null;
 }
 
 interface RawPersonVoiceprint {
@@ -107,6 +111,58 @@ interface RawPersonVoiceprint {
   voiceSampleCount?: number;
   voiceEmbeddingModel?: string;
   voiceEnrolledSermonIds?: string[];
+}
+
+function isUnitFraction(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+/**
+ * True only when an editor narrowed the hotspot inside the remaining (possibly cropped) frame.
+ * Studio saves a full-frame hotspot by default and shrinks it to match a crop, neither of which
+ * marks a focal point; malformed hotspots are dropped downstream and must not trigger squaring.
+ */
+function hasExplicitFocalPoint(photo: SanityImageSource): boolean {
+  const { hotspot, crop } = photo;
+  if (
+    !hotspot ||
+    ![hotspot.x, hotspot.y, hotspot.width, hotspot.height].every(isUnitFraction) ||
+    hotspot.width <= 0 ||
+    hotspot.height <= 0
+  ) {
+    return false;
+  }
+  const hasValidCrop =
+    crop &&
+    [crop.top, crop.bottom, crop.left, crop.right].every(isUnitFraction) &&
+    crop.left + crop.right < 1 &&
+    crop.top + crop.bottom < 1;
+  const frameWidth = hasValidCrop ? 1 - crop.left - crop.right : 1;
+  const frameHeight = hasValidCrop ? 1 - crop.top - crop.bottom : 1;
+  const eps = 1e-6;
+  return hotspot.width < frameWidth - eps || hotspot.height < frameHeight - eps;
+}
+
+/** Only squares a portrait around a hotspot an editor set; otherwise preserves full frame at up to 1280px. */
+export function buildPortraitUrl(
+  photo: SanityImageSource,
+  { projectId, dataset }: { projectId?: string; dataset?: string },
+): string | undefined {
+  const { getSanityImageUrl } = createSanityImageHelpers({
+    projectId,
+    dataset,
+    label: "Sermon pipeline",
+  });
+  const focused = hasExplicitFocalPoint(photo);
+  const rawUrl = getSanityImageUrl(
+    photo,
+    focused ? { width: 512, height: 512 } : { width: 1280 },
+  );
+  if (!rawUrl) return undefined;
+  const parsed = new URL(rawUrl);
+  parsed.searchParams.delete("auto");
+  parsed.searchParams.set("fm", "jpg");
+  return parsed.toString();
 }
 
 export async function fetchPeopleDirectory(client: SanityClient): Promise<DirectoryPerson[]> {
@@ -125,7 +181,7 @@ export async function fetchPeopleDirectory(client: SanityClient): Promise<Direct
       recentTopics,
       enrolledSermonIds,
       voiceReferenceClips,
-      "photoUrl": photo.asset->url
+      photo { asset, crop, hotspot }
     }`,
     { site: CHURCH_MAIN_SITE },
   );
@@ -180,7 +236,7 @@ export async function fetchPeopleDirectory(client: SanityClient): Promise<Direct
           voiceprint?.voiceSampleCount ?? (voiceprint?.voiceEmbedding?.length ? 1 : 0),
         voiceEmbeddingModel: voiceprint?.voiceEmbeddingModel,
         voiceEnrolledSermonIds: voiceprint?.voiceEnrolledSermonIds ?? [],
-        photoUrl: row.photoUrl?.trim() || undefined,
+        photoUrl: row.photo ? buildPortraitUrl(row.photo, client.config()) : undefined,
       };
     });
 }

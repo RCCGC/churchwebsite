@@ -72,6 +72,7 @@ export interface DirectoryPerson {
   voiceSampleCount: number;
   voiceEmbeddingModel?: string;
   voiceEnrolledSermonIds?: string[];
+  /** Sized Sanity CDN URL that keeps the whole photo unless an editor framed it. */
   photoUrl?: string;
 }
 
@@ -87,6 +88,8 @@ export interface ContributorWindow {
   startSeconds: number;
   endSeconds: number;
   textSnippet: string;
+  /** The snippet came from a low-FPS video scan, so any name in it may be a guess. */
+  unverifiedText?: boolean;
 }
 
 export interface ServiceSegmentation {
