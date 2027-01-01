@@ -11,13 +11,13 @@ catalog:
   "@types/node": ^26.6.12
   "@tailwindcss/vite": ^4.3.5
   "@vercel/analytics": ^2.0.1
-  astro: 7.5.3
+  astro: 7.5.5
   astro-portabletext: ^1.0.1
   groq: ^7.1.0
   sharp: ^0.35.6
   tailwindcss: ^4.3.5
   typescript: ^6.0.3
-  vite: ^8.4.5
+  vite: ^8.4.6
 
 catalogMode: prefer
 
